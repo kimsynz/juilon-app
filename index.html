@@ -1,0 +1,1792 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <title>주일온 (JUIL:ON · 溫) — 주일학교 출결·돌봄</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    html, body {
+      font-family: 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      max-width: 100%;
+      overflow-x: hidden;
+      word-break: keep-all;
+      -webkit-text-size-adjust: 100%;
+    }
+    /* Prevent tables from squishing Korean characters vertically on mobile */
+    table th, table td {
+      white-space: nowrap;
+    }
+    @media (max-width: 640px) {
+      input, select, textarea {
+        font-size: 16px !important;
+      }
+      button {
+        touch-action: manipulation;
+      }
+    }
+    .tab-btn.active {
+      background-color: #ffffff;
+      color: #4f46e5;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Auth Screen (Initial Admin Setup OR Blank Login) -->
+  <div id="login-screen" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-50 via-indigo-50/40 to-slate-100">
+    <div class="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-6">
+      <div class="text-center space-y-2">
+        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center mx-auto shadow-md">
+          <i data-lucide="sun" class="w-6 h-6"></i>
+        </div>
+        <div class="space-y-1">
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-100 text-[11px] font-bold text-indigo-700 tracking-wide">
+            <span>JUIL:ON</span>
+            <span class="text-indigo-300">·</span>
+            <span>溫 따뜻하게 돌보다</span>
+          </div>
+          <h1 id="auth-heading" class="text-2xl font-bold text-slate-900 tracking-tight">주일온</h1>
+        </div>
+        <p id="auth-subheading" class="text-xs text-slate-500">아이들의 주일을 따뜻하게(溫) 켜는 주일학교 출결·돌봄 공간입니다.</p>
+      </div>
+
+      <!-- Initial Setup Form (Only shown when 0 accounts exist: just Dept, ID, Password) -->
+      <form id="setup-form" class="hidden space-y-3.5" autocomplete="off">
+        <div class="p-3 rounded-xl bg-indigo-50/80 border border-indigo-100 text-xs text-indigo-800">
+          최초 1회만 <strong>부서명</strong>과 <strong>관리자 아이디·비밀번호</strong>를 만들어 시작하세요.
+        </div>
+        <div>
+          <label for="setup-dept" class="block text-xs font-semibold text-slate-700 mb-1">부서명 *</label>
+          <input type="text" id="setup-dept" required autocomplete="off" placeholder="예: 중등1부, 초등부, 유치부" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label for="setup-login-id" class="block text-xs font-semibold text-slate-700 mb-1">관리자 아이디 *</label>
+          <input type="text" id="setup-login-id" required autocomplete="off" placeholder="예: admin" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label for="setup-pin" class="block text-xs font-semibold text-slate-700 mb-1">비밀번호 (6~12자리) *</label>
+          <input type="password" id="setup-pin" minlength="6" maxlength="12" required autocomplete="off" placeholder="비밀번호 설정" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <button type="submit" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold transition shadow-sm flex items-center justify-center gap-1.5">
+          <i data-lucide="user-check" class="w-4 h-4"></i>
+          <span>관리자 생성 후 시작하기</span>
+        </button>
+      </form>
+
+      <!-- Prominent Login / Signup Mode Tabs (Shown once initial setup is done) -->
+      <div id="auth-mode-tabs" class="hidden grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl">
+        <button type="button" id="tab-mode-login" class="py-2 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-sm transition">로그인</button>
+        <button type="button" id="tab-mode-signup" class="py-2 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">회원가입 (선생님·교역자)</button>
+      </div>
+
+      <!-- Standard Simple ID + Password Login Form (Auto-detects role & class!) -->
+      <form id="login-form" class="hidden space-y-4" autocomplete="off">
+        <div>
+          <label for="login-id-input" class="block text-xs font-semibold text-slate-700 mb-1.5">아이디</label>
+          <input type="text" id="login-id-input" required autocomplete="off" placeholder="아이디 입력" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label for="login-pin-input" class="block text-xs font-semibold text-slate-700 mb-1.5">비밀번호</label>
+          <input type="password" id="login-pin-input" maxlength="12" required autocomplete="off" placeholder="비밀번호 입력" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <p id="login-error-msg" class="hidden mt-1.5 text-xs font-semibold text-rose-600">아이디 또는 비밀번호가 일치하지 않습니다.</p>
+        </div>
+        <label class="flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer">
+          <input type="checkbox" id="login-remember-chk" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500" />
+          <span>이 기기에서 로그인 유지 (다음 주일 자동 로그인)</span>
+        </label>
+        <button type="submit" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold transition shadow-sm flex items-center justify-center gap-1.5">
+          <i data-lucide="log-in" class="w-4 h-4"></i>
+          <span>로그인</span>
+        </button>
+        <div class="text-center pt-1">
+          <button type="button" id="show-signup-btn" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 underline underline-offset-2">
+            처음 오셨나요? 선생님 · 임원 · 교역자 회원가입 신청
+          </button>
+        </div>
+      </form>
+
+      <!-- Self-Signup Form for Teachers, Officers & Pastors (Approval Required) -->
+      <form id="signup-form" class="hidden space-y-3" autocomplete="off">
+        <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+          본인이 사용할 <strong>아이디와 비밀번호를 직접</strong> 만들어 신청하세요. 보안을 위해 기본 가입 후 <strong>관리자가 권한(일반 / 임원·교역자)을 확인·승인</strong>하면 로그인됩니다.
+        </div>
+        <div>
+          <label for="su-dept" class="block text-xs font-semibold text-slate-700 mb-1">소속 부서 *</label>
+          <select id="su-dept" required class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label for="su-name" class="block text-xs font-semibold text-slate-700 mb-1">성함 *</label>
+            <input type="text" id="su-name" required autocomplete="off" placeholder="예: 김은혜" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="su-class" class="block text-xs font-semibold text-slate-700 mb-1">담당 반 (담임 필수)</label>
+            <input type="text" id="su-class" list="signup-class-list" autocomplete="off" placeholder="예: 3학년 1반 (목록에서 선택 가능)" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <datalist id="signup-class-list"></datalist>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label for="su-login-id" class="block text-xs font-semibold text-slate-700 mb-1">사용할 아이디 *</label>
+            <input type="text" id="su-login-id" required autocomplete="off" placeholder="영문/숫자 아이디" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="su-pin" class="block text-xs font-semibold text-slate-700 mb-1">비밀번호 (6~12자리) *</label>
+            <input type="password" id="su-pin" minlength="6" maxlength="12" required autocomplete="off" placeholder="직접 설정" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+        <div>
+          <label for="su-phone" class="block text-xs font-semibold text-slate-700 mb-1">연락처 (선택)</label>
+          <input type="text" id="su-phone" autocomplete="off" placeholder="010-0000-0000" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <p id="signup-error-msg" class="hidden text-xs font-semibold text-rose-600"></p>
+        <button type="submit" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold transition shadow-sm">
+          회원가입 신청하기
+        </button>
+        <div class="text-center">
+          <button type="button" id="back-to-login-btn" class="text-xs font-semibold text-slate-500 hover:text-slate-800">
+            ← 로그인 화면으로 돌아가기
+          </button>
+        </div>
+      </form>
+
+      <p class="text-[11px] text-slate-400 text-center pt-2 border-t border-slate-100">
+        계정 등록 및 비밀번호 문의는 담당 관리자 · 임원에게 연락해 주세요.
+      </p>
+    </div>
+  </div>
+
+  <!-- App Shell (Hidden until logged in) -->
+  <div id="app-shell" class="hidden min-h-screen flex flex-col">
+
+    <!-- Header (Mobile-First Responsive) -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+      <div class="max-w-5xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+              <i data-lucide="sun" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight whitespace-nowrap flex items-center gap-1.5">
+                  <span>주일온</span>
+                  <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-900 text-white tracking-wider">JUIL:ON · 溫</span>
+                </h1>
+                <span id="header-dept-badge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">중등1부</span>
+                <span id="current-user-badge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100 truncate max-w-[155px] sm:max-w-none"></span>
+              </div>
+              <p id="header-scope-subtitle" class="hidden sm:block text-xs text-slate-500 truncate">아이들의 주일을 따뜻하게(溫) 켜는 출결·돌봄</p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" id="open-master-btn" class="hidden px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 text-xs font-bold transition shadow-sm flex items-center gap-1 relative" title="마스터 전용 부서 개설 및 전환">
+              <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+              <span>마스터</span>
+              <span id="master-pending-dot" class="hidden ml-0.5 px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-bold">0</span>
+            </button>
+            <button type="button" id="open-my-pw-btn" class="px-2.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold transition flex items-center gap-1" title="내 비밀번호 변경">
+              <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+              <span class="hidden md:inline">비번변경</span>
+            </button>
+            <button type="button" id="sync-btn" class="px-2.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold transition flex items-center gap-1" title="최신 데이터 새로고침">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span id="sync-status-label" class="hidden sm:inline">동기화</span>
+            </button>
+            <button type="button" id="logout-btn" class="px-2.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold transition flex items-center gap-1" title="로그아웃">
+              <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+              <span class="hidden sm:inline">로그아웃</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Teacher Navigation (4 clean tabs) -->
+        <nav id="nav-teacher" class="hidden flex flex-wrap items-center bg-slate-100 p-1 rounded-xl gap-1" aria-label="선생님 메뉴">
+          <button type="button" data-tab="attendance" class="tab-btn flex-1 min-w-fit flex items-center justify-center gap-1 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 transition whitespace-nowrap">
+            <i data-lucide="check-square" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
+            <span>출결 관리</span>
+          </button>
+          <button type="button" data-tab="notice" class="tab-btn flex-1 min-w-fit flex items-center justify-center gap-1 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 transition whitespace-nowrap">
+            <i data-lucide="newspaper" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
+            <span>광고 · 주보</span>
+          </button>
+          <button type="button" data-tab="bulletin" class="tab-btn flex-1 min-w-fit flex items-center justify-center gap-1 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 transition whitespace-nowrap">
+            <i data-lucide="send" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
+            <span>문자 전송</span>
+          </button>
+          <button type="button" data-tab="gallery" class="tab-btn flex-1 min-w-fit flex items-center justify-center gap-1 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 transition whitespace-nowrap">
+            <i data-lucide="images" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
+            <span>사진첩</span>
+          </button>
+          <button type="button" data-tab="roster" class="tab-btn flex-1 min-w-fit flex items-center justify-center gap-1 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 transition whitespace-nowrap">
+            <i data-lucide="users" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
+            <span>학생 명단 · 추가</span>
+          </button>
+        </nav>
+
+        <!-- Officer / Pastor / Admin Navigation (Ordered as requested + quick access to attendance/SMS/roster) -->
+        <nav id="nav-admin" class="hidden flex flex-wrap items-center bg-slate-100 p-1 rounded-xl gap-1" aria-label="임원 교역자 메뉴">
+          <button type="button" data-tab="analytics" class="tab-btn flex-1 min-w-fit flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 transition whitespace-nowrap">
+            <i data-lucide="layout-dashboard" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>총 재적 · 반별 출석</span>
+          </button>
+          <button type="button" data-tab="awards" class="tab-btn flex-1 min-w-fit flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 transition whitespace-nowrap">
+            <i data-lucide="trophy" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>누적 출석</span>
+          </button>
+          <button type="button" data-tab="offering" class="tab-btn flex-1 min-w-fit flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 transition whitespace-nowrap">
+            <i data-lucide="wallet" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>헌금</span>
+          </button>
+          <button type="button" data-tab="plan" class="tab-btn flex-1 min-w-fit flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 transition whitespace-nowrap">
+            <i data-lucide="calendar-range" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>연간계획서</span>
+          </button>
+          <button type="button" data-tab="minutes" class="tab-btn flex-1 min-w-fit flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 transition whitespace-nowrap">
+            <i data-lucide="file-text" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>회의록</span>
+          </button>
+          <button type="button" data-tab="notice" class="tab-btn flex-1 min-w-fit flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 transition whitespace-nowrap">
+            <i data-lucide="newspaper" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>주보 입력</span>
+          </button>
+          <button type="button" data-tab="gallery" class="tab-btn flex-1 min-w-fit flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 transition whitespace-nowrap">
+            <i data-lucide="images" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>사진첩</span>
+          </button>
+          <button type="button" data-tab="attendance" class="tab-btn flex-1 min-w-fit flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 transition whitespace-nowrap">
+            <i data-lucide="check-square" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>출결 체크</span>
+          </button>
+          <button type="button" data-tab="bulletin" class="tab-btn flex-1 min-w-fit flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 transition whitespace-nowrap">
+            <i data-lucide="send" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>문자 전송</span>
+          </button>
+          <button type="button" data-tab="roster" class="tab-btn flex-1 min-w-fit flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 transition whitespace-nowrap">
+            <i data-lucide="users" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>학생 명단 · 추가</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-6">
+
+      <!-- TAB 1: 출석 체크 -->
+      <section id="tab-attendance" class="space-y-5">
+        <div id="teacher-isolation-banner" class="hidden bg-indigo-50/80 border border-indigo-100 rounded-2xl px-4 py-3 flex items-center justify-between gap-2 text-xs text-indigo-800">
+          <div class="flex items-center gap-2">
+            <i data-lucide="lock" class="w-4 h-4 text-indigo-600 shrink-0"></i>
+            <span id="teacher-isolation-text">본인 담당 반 학생 정보만 안전하게 표시됩니다.</span>
+          </div>
+        </div>
+
+        <!-- Date & Action Toolbar -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <label for="date-select" class="text-sm font-semibold text-slate-700 flex items-center gap-1.5">
+              <i data-lucide="calendar" class="w-4 h-4 text-indigo-600"></i>
+              <span>주일 예배일</span>
+            </label>
+            <select id="date-select" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+            <button type="button" id="add-next-sunday-btn" class="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-semibold transition flex items-center gap-1 whitespace-nowrap" title="다음 주일(일요일) 자동 추가">
+              <i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i>
+              <span>다음 주일 추가</span>
+            </button>
+            <button type="button" id="fill-year-sundays-btn" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition flex items-center gap-1 whitespace-nowrap" title="올해 모든 주일(일요일) 자동 생성">
+              <i data-lucide="calendar-days" class="w-3.5 h-3.5"></i>
+              <span>올해 주일 자동생성</span>
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="mark-remaining-absent-btn" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+              <i data-lucide="user-x" class="w-4 h-4 text-slate-500"></i>
+              <span>미체크 일괄 결석</span>
+            </button>
+            <button type="button" id="go-class-sms-btn" class="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+              <i data-lucide="message-square" class="w-4 h-4"></i>
+              <span>반 학부모 단체문자</span>
+            </button>
+            <button type="button" id="copy-summary-btn" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs sm:text-sm font-semibold transition shadow-sm flex items-center gap-1.5">
+              <i data-lucide="copy" class="w-4 h-4"></i>
+              <span>금주 요약 복사</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- KPI Summary Cards -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <div class="flex items-center justify-between text-xs font-medium text-slate-500">
+              <span>재적 학생</span>
+              <i data-lucide="users" class="w-4 h-4 text-slate-400"></i>
+            </div>
+            <p id="kpi-total" class="mt-2 text-2xl font-bold text-slate-900">0명</p>
+            <p id="kpi-class-label" class="mt-0.5 text-xs text-slate-500">기준 반</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <div class="flex items-center justify-between text-xs font-medium text-emerald-600">
+              <span>출석 (현장+온라인)</span>
+              <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-500"></i>
+            </div>
+            <p id="kpi-present" class="mt-2 text-2xl font-bold text-emerald-700">0명</p>
+            <p id="kpi-present-detail" class="mt-0.5 text-xs text-slate-500">현장 0 · 온라인 0</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <div class="flex items-center justify-between text-xs font-medium text-indigo-600">
+              <span>출석률</span>
+              <i data-lucide="pie-chart" class="w-4 h-4 text-indigo-500"></i>
+            </div>
+            <p id="kpi-rate" class="mt-2 text-2xl font-bold text-indigo-700">0%</p>
+            <p id="kpi-absent-detail" class="mt-0.5 text-xs text-slate-500">결석 0 · 미체크 0</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <div class="flex items-center justify-between text-xs font-medium text-amber-600">
+              <span>암송 · 달란트</span>
+              <i data-lucide="sparkles" class="w-4 h-4 text-amber-500"></i>
+            </div>
+            <p id="kpi-special" class="mt-2 text-2xl font-bold text-amber-700">0점</p>
+            <p id="kpi-special-detail" class="mt-0.5 text-xs text-slate-500">암송 0명 · 새친구 0명</p>
+          </div>
+        </div>
+
+        <!-- Filters & Search -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+          <div class="flex flex-col sm:flex-row gap-3 justify-between">
+            <div class="relative flex-1">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+              <input type="text" id="attendance-search" placeholder="학생 이름, 학교, 보호자명, 특이사항 검색..." class="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div class="flex items-center gap-2 overflow-x-auto no-scrollbar">
+              <select id="status-filter" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="all">상태 전체</option>
+                <option value="present">현장 출석</option>
+                <option value="online">온라인</option>
+                <option value="absent">결석</option>
+                <option value="unchecked">미체크</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="class-filter-pills" class="flex flex-wrap items-center gap-1.5 pt-1"></div>
+        </div>
+
+        <!-- Attendance List -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-600 uppercase tracking-wider">학생 출석 현황</span>
+            <span id="filtered-count-label" class="text-xs font-medium text-slate-500">0명 표시 중</span>
+          </div>
+          <div id="attendance-list" class="divide-y divide-slate-100"></div>
+        </div>
+      </section>
+
+      <!-- TAB: 누적 · 분기 · 시상 -->
+      <section id="tab-awards" class="hidden space-y-6">
+        <!-- Period & Class Filter Toolbar -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+              <i data-lucide="trophy" class="w-5 h-5 text-amber-500"></i>
+              <span>출결 누적 · 분기별 정리 · 연말 시상</span>
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">연간 또는 분기별 누적 출석·암송·달란트를 집계해 올출(개근)·출결왕·암송왕·달란트왕을 자동 선정합니다.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="awards-year-select" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+            <select id="awards-period-select" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="all">연간 전체 (연말 시상)</option>
+              <option value="Q1">1분기 (1~3월)</option>
+              <option value="Q2">2분기 (4~6월)</option>
+              <option value="Q3">3분기 (7~9월)</option>
+              <option value="Q4">4분기 (10~12월)</option>
+            </select>
+            <select id="awards-class-select" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+            <button type="button" id="export-period-csv-btn" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>분기/누적 CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Period Offering Summary Banner -->
+        <div class="bg-gradient-to-r from-slate-900 to-indigo-950 text-white rounded-2xl p-4 sm:p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center">
+              <i data-lucide="wallet" class="w-5 h-5 text-amber-300"></i>
+            </div>
+            <div>
+              <p id="awards-offering-title" class="text-xs text-indigo-200 font-medium">선택 기간 누적 헌금 합계</p>
+              <p id="awards-offering-total" class="text-xl sm:text-2xl font-bold tracking-tight">0원</p>
+            </div>
+          </div>
+          <div id="awards-offering-detail" class="text-xs text-indigo-200 flex flex-wrap gap-3">
+            <span>1분기 0원</span>
+            <span>·</span>
+            <span>2분기 0원</span>
+            <span>·</span>
+            <span>3분기 0원</span>
+            <span>·</span>
+            <span>4분기 0원</span>
+          </div>
+        </div>
+
+        <!-- Award Hall of Fame Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="bg-gradient-to-br from-emerald-50 to-white rounded-2xl border border-emerald-200 p-5 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-bold text-emerald-900 flex items-center gap-1.5">
+                <i data-lucide="award" class="w-4 h-4 text-emerald-600"></i>
+                <span>올출(개근) · 출결왕</span>
+              </span>
+              <span id="award-attendance-sub" class="text-[11px] font-semibold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">0주 기준</span>
+            </div>
+            <div id="award-attendance-list" class="space-y-2 text-xs"></div>
+          </div>
+
+          <div class="bg-gradient-to-br from-indigo-50 to-white rounded-2xl border border-indigo-200 p-5 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-bold text-indigo-900 flex items-center gap-1.5">
+                <i data-lucide="book-open-check" class="w-4 h-4 text-indigo-600"></i>
+                <span>암송왕 (누적 암송)</span>
+              </span>
+              <span class="text-[11px] font-semibold text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded-full">TOP 5</span>
+            </div>
+            <div id="award-verse-list" class="space-y-2 text-xs"></div>
+          </div>
+
+          <div class="bg-gradient-to-br from-amber-50 to-white rounded-2xl border border-amber-200 p-5 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-bold text-amber-900 flex items-center gap-1.5">
+                <i data-lucide="coins" class="w-4 h-4 text-amber-600"></i>
+                <span>달란트왕 (누적 달란트)</span>
+              </span>
+              <span class="text-[11px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">TOP 5</span>
+            </div>
+            <div id="award-talent-list" class="space-y-2 text-xs"></div>
+          </div>
+        </div>
+
+        <!-- Cumulative Table -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span id="cumulative-table-title" class="text-sm font-bold text-slate-800">학생별 누적 출결 · 암송 · 달란트 현황</span>
+              <span id="cumulative-weeks-badge" class="ml-2 px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-700">0주 집계</span>
+            </div>
+            <span class="text-xs text-slate-500">출석 횟수 → 출석률 순 정렬</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 text-xs font-semibold text-slate-500 bg-slate-50/50">
+                  <th class="py-3 px-4">순위</th>
+                  <th class="py-3 px-4">이름</th>
+                  <th class="py-3 px-4 text-center">성별</th>
+                  <th class="py-3 px-4">반</th>
+                  <th class="py-3 px-4 text-center">누적 출석</th>
+                  <th class="py-3 px-4 text-center">현장 / 온라인</th>
+                  <th class="py-3 px-4 text-center">결석</th>
+                  <th class="py-3 px-4 text-center">출석률</th>
+                  <th class="py-3 px-4 text-center">누적 암송</th>
+                  <th class="py-3 px-4 text-center">누적 달란트</th>
+                  <th class="py-3 px-4 text-right">배지</th>
+                </tr>
+              </thead>
+              <tbody id="cumulative-table-body" class="divide-y divide-slate-100 text-xs sm:text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: 총 재적 및 반별 출석 확인 (임원 · 교역자 · 관리자) -->
+      <section id="tab-analytics" class="hidden space-y-6">
+        <!-- Prominent Weekly Total Attendance Hero Card -->
+        <div class="bg-gradient-to-br from-indigo-600 via-indigo-700 to-violet-700 text-white rounded-3xl p-5 sm:p-6 shadow-md space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 text-indigo-100 text-xs font-semibold">
+                <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+                <span id="hero-date-label">이번 주 주일</span>
+              </span>
+              <h2 class="mt-2 text-lg sm:text-xl font-bold tracking-tight">이번 주 주일 총 출석 현황</h2>
+            </div>
+            <div class="flex items-center gap-2">
+              <select id="officer-date-select" class="px-3 py-2 bg-white/15 border border-white/25 rounded-xl text-xs sm:text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-white/50"></select>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="bg-white/10 backdrop-blur-sm rounded-2xl p-3.5 border border-white/15">
+              <p class="text-xs text-indigo-100 font-medium">총 출석 인원</p>
+              <p id="hero-attended-count" class="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight">0명</p>
+              <p id="hero-attended-sub" class="text-[11px] text-indigo-200 mt-0.5">현장 0 · 온라인 0</p>
+            </div>
+            <div class="bg-white/10 backdrop-blur-sm rounded-2xl p-3.5 border border-white/15">
+              <p class="text-xs text-indigo-100 font-medium">전체 재적</p>
+              <p id="hero-total-count" class="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight">0명</p>
+              <p id="hero-class-count" class="text-[11px] text-indigo-200 mt-0.5">0개 반</p>
+            </div>
+            <div class="bg-white/10 backdrop-blur-sm rounded-2xl p-3.5 border border-white/15">
+              <p class="text-xs text-indigo-100 font-medium">전체 출석률</p>
+              <p id="hero-rate" class="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight">0%</p>
+              <p id="hero-absent-sub" class="text-[11px] text-indigo-200 mt-0.5">결석 0 · 미체크 0</p>
+            </div>
+            <button type="button" id="hero-offering-card" class="text-left bg-white/15 hover:bg-white/20 backdrop-blur-sm rounded-2xl p-3.5 border border-amber-300/40 transition">
+              <p class="text-xs text-amber-200 font-semibold flex items-center justify-between">
+                <span>이번 주 헌금</span>
+                <span class="text-[10px] underline">입력 · 관리</span>
+              </p>
+              <p id="hero-offering" class="mt-1 text-xl sm:text-2xl font-extrabold tracking-tight text-white">0원</p>
+              <p id="hero-offering-sub" class="text-[11px] text-indigo-100 mt-0.5">이번 분기 0원 · 연간 0원</p>
+            </button>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2">
+                <h2 class="text-base font-bold text-slate-900">임원 · 교역자 · 관리자 종합 현황</h2>
+                <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100">관리자 전용</span>
+              </div>
+              <p class="text-xs text-slate-500 mt-0.5">임원 선생님, 제작자(관리자), 교역자만 열람할 수 있는 전체 반 출결 · 교사 계정 · 문자 발송 API 관리 공간입니다.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1">
+                <label for="dept-name-input" class="text-[11px] font-semibold text-slate-500 whitespace-nowrap">현재 부서</label>
+                <input type="text" id="dept-name-input" placeholder="예: 중등1부" class="w-24 bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                <button type="button" id="save-dept-name-btn" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-semibold transition">이름변경</button>
+              </div>
+              <button type="button" id="quick-go-roster-btn" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition shadow-sm flex items-center gap-1.5">
+                <i data-lucide="upload" class="w-4 h-4"></i>
+                <span>학생 명단 올리기</span>
+              </button>
+              <button type="button" id="copy-officer-report-btn" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold transition shadow-sm flex items-center gap-1.5">
+                <i data-lucide="clipboard-check" class="w-4 h-4"></i>
+                <span>임원용 전체 보고 복사</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Officer Contacts Bar -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2 flex-1 min-w-0">
+                <span class="px-2 py-0.5 rounded-md text-xs font-bold bg-indigo-100 text-indigo-700 shrink-0">교역자</span>
+                <input type="text" id="pastor-name-input" placeholder="성함" class="w-24 px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                <input type="text" id="pastor-phone-input" placeholder="010-0000-0000" class="flex-1 min-w-[110px] px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <button type="button" id="save-officer-btn-1" class="save-officer-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-white border border-slate-200 hover:bg-slate-100 text-slate-700">저장</button>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2 flex-1 min-w-0">
+                <span class="px-2 py-0.5 rounded-md text-xs font-bold bg-amber-100 text-amber-800 shrink-0">부장</span>
+                <input type="text" id="secretary-name-input" placeholder="성함" class="w-24 px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                <input type="text" id="secretary-phone-input" placeholder="010-0000-0000" class="flex-1 min-w-[110px] px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <button type="button" id="save-officer-btn-2" class="save-officer-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-white border border-slate-200 hover:bg-slate-100 text-slate-700">저장</button>
+            </div>
+          </div>
+
+          <!-- Class Status Summary Table -->
+          <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500">
+                  <th class="py-2.5 px-3.5">반</th>
+                  <th class="py-2.5 px-3.5">담임 교사</th>
+                  <th class="py-2.5 px-3.5 text-center">재적</th>
+                  <th class="py-2.5 px-3.5 text-center">출석 (현장/온라인)</th>
+                  <th class="py-2.5 px-3.5 text-center">결석</th>
+                  <th class="py-2.5 px-3.5 text-center">출석률</th>
+                  <th class="py-2.5 px-3.5 text-right">체크 상태</th>
+                </tr>
+              </thead>
+              <tbody id="officer-class-table-body" class="divide-y divide-slate-100 text-xs sm:text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Teacher / Officer / Pastor Directory & Account Management -->
+        <div class="bg-white rounded-2xl border border-indigo-200 p-5 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="users" class="w-4 h-4 text-indigo-600"></i>
+                <span>선생님 · 임원 · 교역자 관리 (승인 · 추가 · 수정 · 삭제)</span>
+                <span id="pending-accounts-badge" class="hidden px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">승인 대기 0명</span>
+              </h2>
+              <p class="text-xs text-slate-500 mt-0.5">선생님·임원·교역자가 로그인 화면에서 직접 회원가입을 신청하면 여기에서 승인·권한 변경·삭제를 관리합니다.</p>
+            </div>
+            <button type="button" id="open-add-account-btn" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold transition shadow-sm flex items-center gap-1.5">
+              <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+              <span>선생님 추가</span>
+            </button>
+          </div>
+          <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500">
+                  <th class="py-2.5 px-3.5">성함 (아이디)</th>
+                  <th class="py-2.5 px-3.5">권한 · 직책</th>
+                  <th class="py-2.5 px-3.5">담당 반</th>
+                  <th class="py-2.5 px-3.5">연락처</th>
+                  <th class="py-2.5 px-3.5 text-center">상태</th>
+                  <th class="py-2.5 px-3.5 text-right">관리</th>
+                </tr>
+              </thead>
+              <tbody id="accounts-table-body" class="divide-y divide-slate-100 text-xs sm:text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Direct SMS/MMS API Settings (Aligo via Apps Script) -->
+        <div class="bg-white rounded-2xl border border-indigo-200 p-5 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="radio" class="w-4 h-4 text-indigo-600"></i>
+                <span>웹앱 직접 문자 · MMS 자동 발송 설정 (알리고 API)</span>
+              </h2>
+              <p class="text-xs text-slate-500 mt-0.5">Google Apps Script 배포 환경에서 알리고(Aligo) 키를 입력하면 휴대폰 문자앱을 거치지 않고 웹앱에서 바로 단체 문자·주보 PNG(MMS)를 발송합니다.</p>
+            </div>
+            <span id="sms-api-status-badge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">미설정</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label for="sms-api-key" class="block text-xs font-semibold text-slate-700 mb-1">Aligo API Key</label>
+              <input type="password" id="sms-api-key" autocomplete="off" placeholder="발급받은 API Key" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div>
+              <label for="sms-user-id" class="block text-xs font-semibold text-slate-700 mb-1">Aligo User ID</label>
+              <input type="text" id="sms-user-id" autocomplete="off" placeholder="알리고 가입 아이디" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div>
+              <label for="sms-sender-phone" class="block text-xs font-semibold text-slate-700 mb-1">사전 등록된 발신번호</label>
+              <input type="text" id="sms-sender-phone" autocomplete="off" placeholder="010-0000-0000" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div class="flex flex-col justify-between">
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer mt-1">
+                <input type="checkbox" id="sms-test-mode" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500" />
+                <span>테스트 모드 (실제 과금 없이 연동 확인)</span>
+              </label>
+              <button type="button" id="save-sms-config-btn" class="mt-2 w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold transition">API 설정 저장</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+            <div class="mb-4">
+              <h2 class="text-base font-bold text-slate-900">주간 출석 추이</h2>
+              <p class="text-xs text-slate-500">최근 예배 날짜별 현장 · 온라인 · 결석 인원</p>
+            </div>
+            <div class="relative h-72">
+              <canvas id="trend-chart"></canvas>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col">
+            <div class="mb-4">
+              <h2 class="text-base font-bold text-slate-900">반별 출석률</h2>
+              <p id="analytics-date-subtitle" class="text-xs text-slate-500">선택된 날짜 기준</p>
+            </div>
+            <div id="class-breakdown-list" class="space-y-3 flex-1"></div>
+          </div>
+        </div>
+
+        <!-- Weekly Total Attendance Summary Table -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="calendar-check" class="w-4 h-4 text-indigo-600"></i>
+                <span>주일별 총 출석수 집계</span>
+              </h2>
+              <p class="text-xs text-slate-500 mt-0.5">주일별 전체 출석 인원(현장·온라인), 결석, 출석률 및 헌금을 날짜순으로 확인합니다.</p>
+            </div>
+            <button type="button" id="export-weekly-totals-csv-btn" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-semibold transition flex items-center gap-1.5">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>주일별 집계 CSV</span>
+            </button>
+          </div>
+          <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500">
+                  <th class="py-2.5 px-3.5">예배일</th>
+                  <th class="py-2.5 px-3.5 text-center">총 재적</th>
+                  <th class="py-2.5 px-3.5 text-center">총 출석</th>
+                  <th class="py-2.5 px-3.5 text-center">현장 / 온라인</th>
+                  <th class="py-2.5 px-3.5 text-center">결석</th>
+                  <th class="py-2.5 px-3.5 text-center">출석률</th>
+                  <th class="py-2.5 px-3.5 text-right">금주 헌금</th>
+                </tr>
+              </thead>
+              <tbody id="weekly-total-table-body" class="divide-y divide-slate-100 text-xs sm:text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+                  <span>2주 이상 연속 결석자 (심방 · 연락 필요)</span>
+                </h2>
+                <p class="text-xs text-slate-500 mt-0.5">전체 장기 결석 학생 현황을 파악하고 학부모 안부 문자를 바로 생성할 수 있습니다.</p>
+              </div>
+              <span id="absent-streak-count" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-100">0명</span>
+            </div>
+            <div id="consecutive-absent-list" class="space-y-3"></div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="cake" class="w-4 h-4 text-amber-500"></i>
+                <span>이번 달 생일 · 새친구</span>
+              </h2>
+              <p id="birthday-month-label" class="text-xs text-slate-500 mt-0.5">생일 축하 및 새친구 정착 안내</p>
+            </div>
+            <div id="special-care-list" class="space-y-2.5"></div>
+          </div>
+        </div>
+
+
+      </section>
+
+      <!-- TAB: 헌금 관리 (임원 · 교역자 · 관리자) -->
+      <section id="tab-offering" class="hidden space-y-6">
+        <!-- Offering Management Card (Admin / Officer / Pastor Only) -->
+        <div class="bg-white rounded-2xl border border-emerald-200 p-5 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="wallet" class="w-4 h-4 text-emerald-600"></i>
+                <span>주간 · 누적 헌금 관리</span>
+              </h2>
+              <p id="offering-date-subtitle" class="text-xs text-slate-500 mt-0.5">선택된 주일 헌금을 기록하면 월간·분기·연간 누적 헌금이 자동 집계됩니다.</p>
+            </div>
+            <button type="button" id="export-offering-csv-btn" class="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-semibold transition flex items-center gap-1.5">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>헌금 내역 CSV</span>
+            </button>
+          </div>
+
+          <!-- Offering KPI Row: Weekly + Current Quarter + Yearly -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-100">
+              <p class="text-xs font-semibold text-emerald-700">금주 헌금 (<span id="off-kpi-date-label">선택 주일</span>)</p>
+              <p id="off-kpi-week" class="mt-1 text-xl font-bold text-emerald-900">0원</p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-100">
+              <p class="text-xs font-semibold text-indigo-700">이번 분기 누적 (<span id="off-kpi-quarter-label">분기</span>)</p>
+              <p id="off-kpi-quarter" class="mt-1 text-xl font-bold text-indigo-900">0원</p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-amber-50/70 border border-amber-100">
+              <p class="text-xs font-semibold text-amber-800">연간 누적 헌금 (<span id="off-kpi-year-label"></span>)</p>
+              <p id="off-kpi-year" class="mt-1 text-xl font-bold text-amber-900">0원</p>
+            </div>
+          </div>
+
+          <!-- Quarterly Breakdown (Q1 ~ Q4) -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col">
+              <span class="text-[11px] font-semibold text-slate-500">1분기 (1~3월)</span>
+              <span id="off-q1-sum" class="mt-0.5 text-sm font-bold text-slate-800">0원</span>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col">
+              <span class="text-[11px] font-semibold text-slate-500">2분기 (4~6월)</span>
+              <span id="off-q2-sum" class="mt-0.5 text-sm font-bold text-slate-800">0원</span>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col">
+              <span class="text-[11px] font-semibold text-slate-500">3분기 (7~9월)</span>
+              <span id="off-q3-sum" class="mt-0.5 text-sm font-bold text-slate-800">0원</span>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col">
+              <span class="text-[11px] font-semibold text-slate-500">4분기 (10~12월)</span>
+              <span id="off-q4-sum" class="mt-0.5 text-sm font-bold text-slate-800">0원</span>
+            </div>
+          </div>
+
+          <!-- Weekly Offering Input (4 Categories + Auto Total + Verification) -->
+          <form id="offering-form" class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3.5">
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label for="off-sunday" class="block text-xs font-semibold text-slate-700 mb-1">주일헌금 (원)</label>
+                <input type="number" id="off-sunday" min="0" step="100" placeholder="0" class="off-cat-input w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+              </div>
+              <div>
+                <label for="off-thanksgiving" class="block text-xs font-semibold text-slate-700 mb-1">감사헌금 (원)</label>
+                <input type="number" id="off-thanksgiving" min="0" step="100" placeholder="0" class="off-cat-input w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+              </div>
+              <div>
+                <label for="off-tithe" class="block text-xs font-semibold text-slate-700 mb-1">십일조 (원)</label>
+                <input type="number" id="off-tithe" min="0" step="100" placeholder="0" class="off-cat-input w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+              </div>
+              <div>
+                <label for="off-other" class="block text-xs font-semibold text-slate-700 mb-1">기타헌금 (원)</label>
+                <input type="number" id="off-other" min="0" step="100" placeholder="0" class="off-cat-input w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+              </div>
+            </div>
+
+            <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-bold text-emerald-800">금주 헌금 총액 (자동 계산)</span>
+              <span id="off-live-total" class="text-lg font-extrabold text-emerald-900">0원</span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="off-handler" class="block text-xs font-semibold text-slate-700 mb-1">헌금 담당자 (계수자)</label>
+                <input type="text" id="off-handler" placeholder="예: 김회계 교사" class="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+              </div>
+              <div>
+                <label for="off-note" class="block text-xs font-semibold text-slate-700 mb-1">비고 (선택)</label>
+                <input type="text" id="off-note" placeholder="예: 절기헌금·선교헌금 포함" class="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/70">
+              <div class="flex flex-wrap items-center gap-3">
+                <label class="inline-flex items-center gap-2 text-xs font-semibold text-indigo-800 cursor-pointer bg-indigo-50 px-3 py-1.5 rounded-xl border border-indigo-200">
+                  <input type="checkbox" id="off-pastor-check" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500" />
+                  <span>교역자 확인 완료</span>
+                </label>
+                <label class="inline-flex items-center gap-2 text-xs font-semibold text-amber-900 cursor-pointer bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200">
+                  <input type="checkbox" id="off-director-check" class="w-4 h-4 rounded text-amber-600 focus:ring-amber-500" />
+                  <span>부장 확인 완료</span>
+                </label>
+              </div>
+              <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-semibold transition shadow-sm flex items-center justify-center gap-1.5 whitespace-nowrap">
+                <i data-lucide="save" class="w-4 h-4"></i>
+                <span>금주 헌금 · 확인 저장</span>
+              </button>
+            </div>
+          </form>
+
+          <!-- Recent Offering History Table -->
+          <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500">
+                  <th class="py-2 px-3">예배일</th>
+                  <th class="py-2 px-3 text-center">분기</th>
+                  <th class="py-2 px-3 text-right">주일헌금</th>
+                  <th class="py-2 px-3 text-right">감사헌금</th>
+                  <th class="py-2 px-3 text-right">십일조</th>
+                  <th class="py-2 px-3 text-right">기타헌금</th>
+                  <th class="py-2 px-3 text-right">금주 총액</th>
+                  <th class="py-2 px-3 text-right">연간 누적</th>
+                  <th class="py-2 px-3">담당자</th>
+                  <th class="py-2 px-3 text-center">교역자</th>
+                  <th class="py-2 px-3 text-center">부장</th>
+                  <th class="py-2 px-3">비고</th>
+                </tr>
+              </thead>
+              <tbody id="offering-history-body" class="divide-y divide-slate-100 text-xs"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: 연간 계획서 (임원 · 교역자 · 관리자) -->
+      <section id="tab-plan" class="hidden space-y-6">
+        <!-- Annual Ministry Plan Section -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="calendar-range" class="w-5 h-5 text-indigo-600"></i>
+                <span>연간 사역 계획서</span>
+              </h2>
+              <p class="text-xs text-slate-500 mt-0.5">부서의 월별·분기별 주요 예배, 수련회, 절기 행사 및 예산을 한눈에 공유합니다.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="plan-year-filter" class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+              <button type="button" id="export-plan-csv-btn" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition flex items-center gap-1.5">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                <span>계획서 CSV</span>
+              </button>
+              <button type="button" id="open-add-plan-btn" class="admin-only-plan px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold transition shadow-sm flex items-center gap-1.5">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span>계획 추가</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500">
+                  <th class="py-2.5 px-3.5">월 · 일자</th>
+                  <th class="py-2.5 px-3.5">구분</th>
+                  <th class="py-2.5 px-3.5">사역 · 행사명</th>
+                  <th class="py-2.5 px-3.5">담당자</th>
+                  <th class="py-2.5 px-3.5 text-right">예산</th>
+                  <th class="py-2.5 px-3.5 text-center">상태</th>
+                  <th class="py-2.5 px-3.5">비고</th>
+                  <th class="py-2.5 px-3.5 text-right">관리</th>
+                </tr>
+              </thead>
+              <tbody id="annual-plan-body" class="divide-y divide-slate-100 text-xs sm:text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+
+
+      </section>
+
+      <!-- TAB: 회의록 (임원 · 교역자 · 관리자) -->
+      <section id="tab-minutes" class="hidden space-y-6">
+        <!-- Meeting Minutes Section -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="file-text" class="w-5 h-5 text-emerald-600"></i>
+                <span>교사 · 임원 회의록</span>
+              </h2>
+              <p class="text-xs text-slate-500 mt-0.5">월례회·임원회 안건, 결정 사항, 향후 과제를 기록하고 바로 복사해 공유할 수 있습니다.</p>
+            </div>
+            <button type="button" id="open-add-minute-btn" class="admin-only-plan px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition shadow-sm flex items-center gap-1.5">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+              <span>회의록 작성</span>
+            </button>
+          </div>
+          <div id="meeting-minutes-list" class="space-y-3"></div>
+        </div>
+
+      </section>
+
+      <!-- TAB: 주보 입력 (임원·교역자) / 광고 · 주보 보기 (일반 선생님) -->
+      <section id="tab-notice" class="hidden space-y-6">
+        <!-- Officer/Admin Bulletin Editor -->
+        <div id="notice-editor-card" class="hidden bg-white rounded-2xl border border-indigo-200 p-4 sm:p-5 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="edit-3" class="w-4 h-4 text-indigo-600"></i>
+                <span>금주 주보 · 광고 입력 (임원 · 교역자용)</span>
+              </h2>
+              <p id="notice-editor-date-sub" class="text-xs text-slate-500 mt-0.5">여기에 주보 PNG와 광고를 등록하면 모든 담임 선생님의 [광고 · 주보]와 [문자 전송]에 자동 공유됩니다.</p>
+            </div>
+          </div>
+
+          <form id="notice-form" class="space-y-3.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="notice-sermon" class="block text-xs font-semibold text-slate-700 mb-1">금주 말씀 제목 · 본문</label>
+                <input type="text" id="notice-sermon" placeholder="예: 믿음으로 서는 청소년 (딤전 4:12)" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <div>
+                <label for="notice-verse" class="block text-xs font-semibold text-slate-700 mb-1">암송 구절 (선택)</label>
+                <input type="text" id="notice-verse" placeholder="예: 빌립보서 4장 13절" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+            </div>
+            <div>
+              <label for="notice-body" class="block text-xs font-semibold text-slate-700 mb-1">주요 광고 사항 *</label>
+              <textarea id="notice-body" rows="4" placeholder="1. 다음 주 겨울 수련회 사전 신청 마감&#10;2. 반별 모임 안내..." class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div>
+                <label for="notice-link" class="block text-xs font-semibold text-slate-700 mb-1">온라인 주보 링크 (선택)</label>
+                <input type="text" id="notice-link" placeholder="https://..." class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="cursor-pointer px-3.5 py-2 rounded-xl text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition flex items-center gap-1.5">
+                  <i data-lucide="image-plus" class="w-4 h-4"></i>
+                  <span>주보 이미지 추가 (여러 장)</span>
+                  <input type="file" id="notice-image-input" accept="image/png,image/jpeg,image/webp" multiple class="hidden" />
+                </label>
+                <button type="submit" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs sm:text-sm font-semibold transition shadow-sm flex items-center gap-1.5">
+                  <i data-lucide="save" class="w-4 h-4"></i>
+                  <span>금주 주보 저장 · 공유</span>
+                </button>
+              </div>
+            </div>
+            <div id="notice-editor-img-preview" class="hidden grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 pt-1"></div>
+          </form>
+        </div>
+
+        <!-- Published Weekly Bulletin Viewer (Visible to ALL teachers & officers) -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="newspaper" class="w-5 h-5 text-indigo-600"></i>
+                <span>이번 주 광고 · 주보</span>
+              </h2>
+              <p id="notice-viewer-date" class="text-xs text-slate-500 mt-0.5"></p>
+            </div>
+            <button type="button" id="use-notice-for-sms-btn" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition shadow-sm flex items-center gap-1.5">
+              <i data-lucide="send" class="w-3.5 h-3.5"></i>
+              <span>이 주보로 학부모 문자 보내기</span>
+            </button>
+          </div>
+          <div id="notice-viewer-content" class="space-y-3"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: 학부모 문자 · 주보 -->
+      <section id="tab-bulletin" class="hidden space-y-6">
+        <div class="bg-indigo-50/80 border border-indigo-100 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-start sm:items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+              <i data-lucide="megaphone" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">학부모 광고 · 주보 단체 문자 발송</h2>
+              <p id="bulletin-scope-desc" class="text-xs text-slate-600 mt-0.5">주보·광고 PNG 그림 파일을 첨부해 웹앱에서 바로 발송하거나 모바일 문자앱으로 보낼 수 있습니다.</p>
+            </div>
+          </div>
+          <span id="bulletin-selected-badge" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-indigo-700 border border-indigo-200 whitespace-nowrap self-start sm:self-center">0명 선택됨</span>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <!-- Left: Recipient Selector -->
+          <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col space-y-4">
+            <div class="flex items-center justify-between">
+              <h3 class="text-base font-bold text-slate-900">1. 발송 대상 선택</h3>
+              <div class="flex items-center gap-2">
+                <button type="button" id="bulletin-select-all-btn" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800">전체 선택</button>
+                <span class="text-slate-300">|</span>
+                <button type="button" id="bulletin-clear-all-btn" class="text-xs font-semibold text-slate-500 hover:text-slate-700">선택 해제</button>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <span class="text-xs font-semibold text-slate-600">학부모 단체 원클릭 선택</span>
+              <div id="bulletin-quick-class-btns" class="flex flex-wrap gap-1.5"></div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <select id="bulletin-class-filter" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+              <select id="bulletin-preset-filter" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="all">전체 학생</option>
+                <option value="attended">금주 출석자만</option>
+                <option value="absent">금주 결석자만</option>
+                <option value="newcomer">새친구만</option>
+              </select>
+            </div>
+
+            <div id="bulletin-recipient-list" class="divide-y divide-slate-100 max-h-96 overflow-y-auto border border-slate-100 rounded-xl"></div>
+
+            <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+              <span id="bulletin-phone-count">연락처 보유: 0명</span>
+              <button type="button" id="copy-phones-btn" class="font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                <span>선택 번호 복사</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Right: Bulletin & Announcement Composer -->
+          <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-base font-bold text-slate-900">2. 주보 · 광고 문자 작성</h3>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" data-tpl="bulletin" class="tpl-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition">주일 주보 요약</button>
+                <button type="button" data-tpl="event" class="tpl-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 transition">행사 · 광고 안내</button>
+              </div>
+            </div>
+
+            <!-- PNG Image Attachment -->
+            <div class="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-100 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span class="text-xs font-bold text-indigo-900 flex items-center gap-1.5">
+                    <i data-lucide="image" class="w-3.5 h-3.5 text-indigo-600"></i>
+                    <span>주보 · 광고 PNG 그림 파일 첨부 (MMS)</span>
+                  </span>
+                  <p class="text-[11px] text-slate-500 mt-0.5">온라인 주보나 광고 PNG 이미지를 첨부하면 문자와 함께 미리보고 MMS로 전송할 수 있습니다.</p>
+                </div>
+                <label class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition flex items-center gap-1.5 shrink-0">
+                  <i data-lucide="image-plus" class="w-3.5 h-3.5"></i>
+                  <span>PNG 파일 선택</span>
+                  <input type="file" id="bulletin-image-input" accept="image/png,image/jpeg,image/webp" multiple class="hidden" />
+                </label>
+              </div>
+              <div id="bulletin-image-list" class="hidden grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1"></div>
+            </div>
+
+            <!-- Quick Bulletin Builder -->
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-700">주보 항목 빠르게 채우기</span>
+                <button type="button" id="build-bulletin-btn" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white transition">본문에 적용</button>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input type="text" id="b-sermon" placeholder="말씀 제목 (예: 믿음으로 서는 청소년)" class="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                <input type="text" id="b-verse" placeholder="암송 구절 (선택)" class="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                <input type="text" id="b-notice" placeholder="주요 광고 (예: 겨울 수련회 신청)" class="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                <input type="text" id="b-link" placeholder="주보 링크 (선택, https://...)" class="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label for="bulletin-message" class="text-xs font-semibold text-slate-700">문자 내용 ({학생이름} 입력 시 자동 치환 미리보기)</label>
+                <span id="sms-byte-counter" class="text-xs font-semibold text-slate-500">0 / 90 byte (단문 SMS)</span>
+              </div>
+              <textarea id="bulletin-message" rows="6" placeholder="학부모님께 보낼 광고 및 주보 내용을 작성하거나 위 템플릿을 선택해 주세요." class="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+            </div>
+
+            <!-- Personalization Preview -->
+            <div id="bulletin-preview-box" class="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-100 text-xs text-slate-700 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-emerald-800">문자(MMS) 미리보기 (첫 번째 선택 대상 기준)</span>
+                <span id="preview-attach-badge" class="hidden px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800"></span>
+              </div>
+              <div id="bulletin-preview-images" class="hidden flex gap-2 overflow-x-auto pb-1"></div>
+              <p id="bulletin-preview-text" class="whitespace-pre-line text-slate-600"></p>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <div class="flex flex-wrap gap-2">
+                <button type="button" id="copy-bulletin-msg-btn" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition flex items-center gap-1.5">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                  <span>내용 복사</span>
+                </button>
+                <button type="button" id="share-mms-btn" class="px-3 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5">
+                  <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
+                  <span>이미지+문자 공유</span>
+                </button>
+                <button type="button" id="open-sms-app-btn" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5">
+                  <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+                  <span>문자앱 열기</span>
+                </button>
+              </div>
+              <button type="button" id="send-direct-api-btn" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs sm:text-sm font-semibold transition shadow-sm flex items-center gap-1.5">
+                <i data-lucide="send" class="w-4 h-4"></i>
+                <span>웹앱에서 바로 발송</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recent SMS History -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-bold text-slate-900">최근 문자 · 주보 발송 이력</h3>
+            <span id="sms-history-count" class="text-xs font-medium text-slate-500">0건</span>
+          </div>
+          <div id="sms-history-list" class="space-y-2.5"></div>
+        </div>
+      </section>
+
+      <!-- TAB: 사진첩 (1년간 행사 · 예배 사진 저장 및 다운로드) -->
+      <section id="tab-gallery" class="hidden space-y-5">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+              <i data-lucide="images" class="w-5 h-5 text-indigo-600"></i>
+              <span>부서 사진첩 (예배 · 행사 앨범)</span>
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">1년간 예배·수련회·절기 행사 사진을 연도·카테고리별로 보관하고 언제든 원본 저장(다운로드)할 수 있습니다.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="gallery-year-filter" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+            <select id="gallery-category-filter" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="전체">카테고리 전체</option>
+              <option value="주일예배">주일예배</option>
+              <option value="수련회">수련회</option>
+              <option value="절기행사">절기행사</option>
+              <option value="반별모임">반별모임</option>
+              <option value="전도·초청">전도·초청</option>
+              <option value="기타">기타</option>
+            </select>
+            <button type="button" id="open-upload-photo-btn" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs sm:text-sm font-semibold transition shadow-sm flex items-center gap-1.5">
+              <i data-lucide="image-plus" class="w-4 h-4"></i>
+              <span>사진 올리기</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="gallery-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4"></div>
+      </section>
+
+      <!-- TAB 4: 명단 · 엑셀 -->
+      <section id="tab-roster" class="hidden space-y-5">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h2 id="roster-title-heading" class="text-base font-bold text-slate-900">학생 명단 및 엑셀(CSV) 관리</h2>
+            <p class="text-xs text-slate-500 mt-0.5">학생을 직접 추가하거나 기존 엑셀 명단(CSV)을 불러올 수 있습니다.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="download-template-btn" class="admin-only-roster px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+              <i data-lucide="file-spreadsheet" class="w-4 h-4 text-slate-600"></i>
+              <span>양식 CSV 받기</span>
+            </button>
+            <label id="csv-import-label" class="admin-only-roster cursor-pointer px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-semibold transition shadow-sm flex items-center gap-1.5">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              <span>학생 명단 올리기 (엑셀·CSV)</span>
+              <input type="file" id="csv-import-input" accept=".xlsx,.xls,.csv" class="hidden" />
+            </label>
+            <button type="button" id="export-csv-btn" class="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+              <i data-lucide="download" class="w-4 h-4"></i>
+              <span>출석부 CSV 내보내기</span>
+            </button>
+            <button type="button" id="open-add-student-btn" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs sm:text-sm font-semibold transition shadow-sm flex items-center gap-1.5">
+              <i data-lucide="user-plus" class="w-4 h-4"></i>
+              <span>학생 추가</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span id="roster-table-label" class="text-sm font-bold text-slate-800">재적 명단</span>
+                <span id="roster-total-badge" class="px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-700">0명</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <div id="roster-class-filter-wrap" class="flex items-center gap-1.5">
+                  <label for="roster-class-filter" class="text-xs font-semibold text-slate-600 whitespace-nowrap">반별</label>
+                  <select id="roster-class-filter" class="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <label for="roster-school-filter" class="text-xs font-semibold text-slate-600 whitespace-nowrap">학교별</label>
+                  <select id="roster-school-filter" class="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+                </div>
+              </div>
+            </div>
+            <div id="roster-school-pills" class="flex flex-wrap items-center gap-1.5"></div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 text-xs font-semibold text-slate-500 bg-slate-50/50">
+                  <th class="py-3 px-4">이름</th>
+                  <th class="py-3 px-4">반</th>
+                  <th class="py-3 px-4">학교</th>
+                  <th class="py-3 px-4">생일</th>
+                  <th class="py-3 px-4">세례 여부</th>
+                  <th class="py-3 px-4">보호자 연락처</th>
+                  <th class="py-3 px-4">담당 교사</th>
+                  <th class="py-3 px-4">비고</th>
+                  <th class="py-3 px-4 text-right">관리</th>
+                </tr>
+              </thead>
+              <tbody id="roster-table-body" class="divide-y divide-slate-100 text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Modal: Add / Edit Student -->
+  <div id="student-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-3 sm:p-4">
+    <form id="student-form" class="bg-white rounded-2xl max-w-lg w-full max-h-[88vh] flex flex-col shadow-xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
+        <h3 id="student-modal-title" class="text-base sm:text-lg font-bold text-slate-900">학생 추가</h3>
+        <button type="button" id="close-student-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="p-4 sm:p-5 overflow-y-auto flex-1 space-y-3">
+        <input type="hidden" id="form-student-id" />
+        <div class="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+          <div id="form-photo-preview-wrap" class="w-12 h-12 rounded-full bg-indigo-100 text-indigo-700 font-bold text-base flex items-center justify-center overflow-hidden shrink-0 border-2 border-white shadow-sm">
+            <i data-lucide="user" class="w-6 h-6 text-indigo-400"></i>
+          </div>
+          <div class="flex-1 min-w-0 flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-bold text-slate-700">프로필 사진 (선택)</span>
+            <div class="flex items-center gap-1.5">
+              <label class="cursor-pointer px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 transition inline-flex items-center gap-1">
+                <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                <span>사진 선택</span>
+                <input type="file" id="form-photo-input" accept="image/*" class="hidden" />
+              </label>
+              <button type="button" id="form-photo-remove-btn" class="hidden px-2 py-1.5 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 transition">삭제</button>
+            </div>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2.5">
+          <div>
+            <label for="form-name" class="block text-xs font-semibold text-slate-700 mb-1">이름 *</label>
+            <input type="text" id="form-name" required placeholder="학생 이름" class="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="form-gender" class="block text-xs font-semibold text-slate-700 mb-1">성별</label>
+            <select id="form-gender" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="">선택</option>
+              <option value="남">남</option>
+              <option value="여">여</option>
+            </select>
+          </div>
+          <div>
+            <label for="form-class" class="block text-xs font-semibold text-slate-700 mb-1">반 *</label>
+            <input type="text" id="form-class" required list="registered-class-list" placeholder="반 선택/입력" class="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <datalist id="registered-class-list"></datalist>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label for="form-school" class="block text-xs font-semibold text-slate-700 mb-1">학교</label>
+            <input type="text" id="form-school" placeholder="예: ○○중학교" class="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="form-birthday" class="block text-xs font-semibold text-slate-700 mb-1">생일 (MM-DD)</label>
+            <input type="text" id="form-birthday" placeholder="예: 11-18" class="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="form-parent" class="block text-xs font-semibold text-slate-700 mb-1">보호자명 · 연락처</label>
+            <input type="text" id="form-parent" placeholder="예: 홍길동(모) 010-1234-5678" class="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="form-teacher" class="block text-xs font-semibold text-slate-700 mb-1">담당 교사</label>
+            <input type="text" id="form-teacher" placeholder="담임 교사 성함" class="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div>
+            <label for="form-baptism" class="block text-xs font-semibold text-slate-700 mb-1">세례 여부</label>
+            <select id="form-baptism" class="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="해당사항 없음">해당사항 없음</option>
+              <option value="유아세례">유아세례</option>
+              <option value="학습">학습</option>
+              <option value="입교">입교</option>
+              <option value="세례">세례</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2">
+            <label for="form-note" class="block text-xs font-semibold text-slate-700 mb-1">비고 (특이사항 · 기도제목)</label>
+            <input type="text" id="form-note" placeholder="특이사항 입력" class="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+        <label class="flex items-center gap-2 text-xs sm:text-sm text-slate-700 cursor-pointer">
+          <input type="checkbox" id="form-newcomer" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500" />
+          <span>새친구 (신입 학생)로 표시</span>
+        </label>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 shrink-0">
+        <button type="button" id="cancel-student-modal" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-200 transition">취소</button>
+        <button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-sm">저장하기</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Modal: Add Account (Admin Only) -->
+  <div id="account-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-3 sm:p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full max-h-[88vh] overflow-y-auto p-5 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="account-modal-title" class="text-lg font-bold text-slate-900">교사 · 임원 · 교역자 계정 추가</h3>
+        <button type="button" id="close-account-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="account-form" class="space-y-3.5" autocomplete="off">
+        <input type="hidden" id="acc-edit-id" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="acc-name" class="block text-xs font-semibold text-slate-700 mb-1">성함 *</label>
+            <input type="text" id="acc-name" required placeholder="성함 입력" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="acc-login-id" class="block text-xs font-semibold text-slate-700 mb-1">로그인 아이디 *</label>
+            <input type="text" id="acc-login-id" required placeholder="영문/숫자 아이디" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+        <div>
+          <label for="acc-role" class="block text-xs font-semibold text-slate-700 mb-1">권한 및 직책 *</label>
+          <select id="acc-role" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="teacher|일반 선생님">일반 선생님 (담당 반만 열람·관리)</option>
+            <option value="officer|부서 관리자(부장·임원·교역자)">부서 관리자 · 부장 · 임원 · 교역자 (본인 부서 전체 관리)</option>
+            <option id="acc-role-master-opt" value="admin|마스터">마스터 (전체 부서 개설·총괄 운영자 전용)</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="acc-class" class="block text-xs font-semibold text-slate-700 mb-1">담당 반 (담임 필수)</label>
+            <input type="text" id="acc-class" placeholder="예: 2학년 1반" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="acc-phone" class="block text-xs font-semibold text-slate-700 mb-1">연락처 (선택)</label>
+            <input type="text" id="acc-phone" placeholder="010-0000-0000" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+        <div>
+          <label for="acc-pin" class="block text-xs font-semibold text-slate-700 mb-1">로그인 비밀번호 (6~12자리) *</label>
+          <input type="text" id="acc-pin" required minlength="6" maxlength="12" placeholder="6자리 이상" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" id="cancel-account-modal" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition">취소</button>
+          <button type="submit" id="acc-submit-btn" class="px-4 py-2 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition">저장하기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: AI Care Message Draft -->
+  <div id="care-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-lg font-bold text-slate-900">학부모 안부 문자 초안</h3>
+          <p id="care-modal-subtitle" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <button type="button" id="close-care-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div>
+        <span class="block text-xs font-semibold text-slate-600 mb-1.5">어조 선택</span>
+        <div class="flex gap-2">
+          <button type="button" data-tone="warm" class="tone-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white">따뜻한 안부형</button>
+          <button type="button" data-tone="short" class="tone-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">간단한 카톡형</button>
+        </div>
+      </div>
+      <textarea id="care-message-text" rows="6" class="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+      <div class="flex flex-wrap justify-end gap-2">
+        <button type="button" id="close-care-modal-btn" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition">닫기</button>
+        <button type="button" id="sms-care-message-btn" class="px-4 py-2 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1.5">
+          <i data-lucide="smartphone" class="w-4 h-4"></i>
+          <span>문자앱 열기</span>
+        </button>
+        <button type="button" id="send-care-api-btn" class="px-4 py-2 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition flex items-center gap-1.5">
+          <i data-lucide="send" class="w-4 h-4"></i>
+          <span>바로 발송</span>
+        </button>
+        <button type="button" id="copy-care-message-btn" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition flex items-center gap-1.5">
+          <i data-lucide="copy" class="w-4 h-4"></i>
+          <span>복사</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Add / Edit Annual Plan -->
+  <div id="plan-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 id="plan-modal-title" class="text-lg font-bold text-slate-900">연간 계획 추가</h3>
+        <button type="button" id="close-plan-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="plan-form" class="space-y-3.5">
+        <input type="hidden" id="plan-edit-id" />
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label for="plan-year" class="block text-xs font-semibold text-slate-700 mb-1">연도 *</label>
+            <input type="number" id="plan-year" required min="2024" max="2035" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="plan-month" class="block text-xs font-semibold text-slate-700 mb-1">월 *</label>
+            <select id="plan-month" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="1">1월</option><option value="2">2월</option><option value="3">3월</option>
+              <option value="4">4월</option><option value="5">5월</option><option value="6">6월</option>
+              <option value="7">7월</option><option value="8">8월</option><option value="9">9월</option>
+              <option value="10">10월</option><option value="11">11월</option><option value="12">12월</option>
+            </select>
+          </div>
+          <div>
+            <label for="plan-date-label" class="block text-xs font-semibold text-slate-700 mb-1">상세 일자</label>
+            <input type="text" id="plan-date-label" placeholder="예: 15~17일" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="plan-title" class="block text-xs font-semibold text-slate-700 mb-1">사역 · 행사명 *</label>
+            <input type="text" id="plan-title" required placeholder="예: 겨울 수련회" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="plan-category" class="block text-xs font-semibold text-slate-700 mb-1">구분</label>
+            <select id="plan-category" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="예배">예배</option>
+              <option value="수련회">수련회</option>
+              <option value="절기행사">절기행사</option>
+              <option value="전도·초청">전도·초청</option>
+              <option value="교사교육">교사교육</option>
+              <option value="기타">기타</option>
+            </select>
+          </div>
+          <div>
+            <label for="plan-manager" class="block text-xs font-semibold text-slate-700 mb-1">담당자</label>
+            <input type="text" id="plan-manager" placeholder="예: 부장 · 총무" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="plan-budget" class="block text-xs font-semibold text-slate-700 mb-1">예산 (원)</label>
+            <input type="number" id="plan-budget" min="0" step="1000" placeholder="0" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="plan-status" class="block text-xs font-semibold text-slate-700 mb-1">진행 상태</label>
+            <select id="plan-status" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="예정">예정</option>
+              <option value="진행중">진행중</option>
+              <option value="완료">완료</option>
+            </select>
+          </div>
+          <div>
+            <label for="plan-note" class="block text-xs font-semibold text-slate-700 mb-1">비고</label>
+            <input type="text" id="plan-note" placeholder="장소, 준비사항 등" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" id="cancel-plan-modal" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition">취소</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition">저장하기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Add / Edit Meeting Minute -->
+  <div id="minute-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 id="minute-modal-title" class="text-lg font-bold text-slate-900">회의록 작성</h3>
+        <button type="button" id="close-minute-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="minute-form" class="space-y-3">
+        <input type="hidden" id="minute-edit-id" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="minute-date" class="block text-xs font-semibold text-slate-700 mb-1">회의 날짜 *</label>
+            <input type="date" id="minute-date" required class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+          <div>
+            <label for="minute-title" class="block text-xs font-semibold text-slate-700 mb-1">회의명 *</label>
+            <input type="text" id="minute-title" required placeholder="예: 11월 월례 교사회의" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+        </div>
+        <div>
+          <label for="minute-attendees" class="block text-xs font-semibold text-slate-700 mb-1">참석자</label>
+          <input type="text" id="minute-attendees" placeholder="예: 교역자, 부장, 총무, 담임 교사 전원" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+        <div>
+          <label for="minute-agenda" class="block text-xs font-semibold text-slate-700 mb-1">주요 안건</label>
+          <textarea id="minute-agenda" rows="2" placeholder="논의한 안건을 적어주세요." class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+        </div>
+        <div>
+          <label for="minute-decisions" class="block text-xs font-semibold text-slate-700 mb-1">결정 사항 *</label>
+          <textarea id="minute-decisions" rows="3" required placeholder="확정된 결정 내용을 적어주세요." class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+        </div>
+        <div>
+          <label for="minute-actions" class="block text-xs font-semibold text-slate-700 mb-1">향후 과제 · 담당자</label>
+          <textarea id="minute-actions" rows="2" placeholder="다음 주까지 준비할 일과 담당자" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" id="cancel-minute-modal" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition">취소</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition">회의록 저장</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Change My Password -->
+  <div id="my-pw-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">내 비밀번호 변경</h3>
+        <button type="button" id="close-my-pw-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="my-pw-form" class="space-y-3" autocomplete="off">
+        <div>
+          <label for="my-pw-current" class="block text-xs font-semibold text-slate-700 mb-1">현재 비밀번호</label>
+          <input type="password" id="my-pw-current" required class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label for="my-pw-new" class="block text-xs font-semibold text-slate-700 mb-1">새 비밀번호 (6~12자리)</label>
+          <input type="password" id="my-pw-new" minlength="6" maxlength="12" required class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="cancel-my-pw-modal" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">취소</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white">변경 저장</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Upload Gallery Photos -->
+  <div id="gallery-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-3 sm:p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full max-h-[88vh] overflow-y-auto p-5 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold text-slate-900">사진첩에 사진 올리기</h3>
+        <button type="button" id="close-gallery-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="gallery-form" class="space-y-3.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="gal-date" class="block text-xs font-semibold text-slate-700 mb-1">촬영 날짜 *</label>
+            <input type="date" id="gal-date" required class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="gal-category" class="block text-xs font-semibold text-slate-700 mb-1">카테고리 *</label>
+            <select id="gal-category" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="주일예배">주일예배</option>
+              <option value="수련회">수련회</option>
+              <option value="절기행사">절기행사</option>
+              <option value="반별모임">반별모임</option>
+              <option value="전도·초청">전도·초청</option>
+              <option value="기타">기타</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label for="gal-title" class="block text-xs font-semibold text-slate-700 mb-1">행사 · 사진 제목 *</label>
+          <input type="text" id="gal-title" required placeholder="예: 추수감사절 단체 사진" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label for="gal-files" class="block text-xs font-semibold text-slate-700 mb-1">사진 파일 선택 (여러 장 가능) *</label>
+          <input type="file" id="gal-files" accept="image/*" multiple required class="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100" />
+          <p class="mt-1 text-[11px] text-slate-400">업로드 시 모바일·웹 저장에 알맞게 자동 최적화됩니다.</p>
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" id="cancel-gallery-modal" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition">취소</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition">올리기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Master Console (Creator / Super-Admin Only) -->
+  <div id="master-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col">
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0">
+            <i data-lucide="shield-check" class="w-5 h-5"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h3 class="text-base font-bold truncate">마스터 전용 관리</h3>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950">MASTER ONLY</span>
+            </div>
+            <p class="text-xs text-slate-300 truncate">평소 부서 화면과 분리된 앱 운영자(마스터) 전용 부서 개설·승인 공간입니다.</p>
+          </div>
+        </div>
+        <button type="button" id="close-master-modal" class="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition shrink-0" aria-label="닫기">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-5 overflow-y-auto">
+        <!-- Create New Department -->
+        <div class="p-4 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h4 class="text-sm font-bold text-slate-900">새 부서 개설</h4>
+            <span class="text-[11px] font-medium text-amber-900">개설된 부서는 독립된 명단·출석·헌금 공간을 가집니다</span>
+          </div>
+          <form id="master-add-dept-form" class="flex flex-col sm:flex-row gap-2">
+            <input type="text" id="master-new-dept-input" placeholder="새 부서명 입력 (예: 고등2부, 유치부)" class="flex-1 px-3 py-2 bg-white border border-amber-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-400" />
+            <button type="submit" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 text-xs font-bold transition whitespace-nowrap">+ 부서 개설하기</button>
+          </form>
+        </div>
+
+        <!-- Registered Departments List -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h4 class="text-sm font-bold text-slate-900">개설된 부서 목록</h4>
+            <span id="master-dept-count" class="text-xs font-semibold text-slate-500">총 1개 부서</span>
+          </div>
+          <div id="master-dept-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+        </div>
+
+        <!-- Quick Issue Department Admin (Director) Account -->
+        <div class="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-3">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <h4 class="text-sm font-bold text-slate-900">부서 관리자(부장 · 교역자) 계정 바로 발급</h4>
+            <span class="text-[11px] font-medium text-indigo-800">해당 부서만 관리 가능 · 마스터/타 부서 차단</span>
+          </div>
+          <form id="master-issue-director-form" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <select id="master-dir-dept" required class="px-3 py-2 bg-white border border-indigo-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+            <input type="text" id="master-dir-name" required placeholder="성함 (예: 김부장)" class="px-3 py-2 bg-white border border-indigo-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <input type="text" id="master-dir-id" required placeholder="로그인 아이디 (예: high2_admin)" class="px-3 py-2 bg-white border border-indigo-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <input type="text" id="master-dir-pin" required minlength="6" maxlength="12" placeholder="초기 비밀번호 (6~12자리)" class="px-3 py-2 bg-white border border-indigo-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <div class="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span id="master-dir-result" class="text-[11px] font-semibold text-indigo-800"></span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="master-copy-dir-btn" class="hidden px-3 py-2 rounded-xl bg-white border border-indigo-300 hover:bg-indigo-50 text-indigo-700 text-xs font-bold transition">전달 안내 복사</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition">부장 계정 발급</button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <!-- Pending Approvals Across All Departments -->
+        <div class="space-y-2.5 pt-2 border-t border-slate-100">
+          <div class="flex items-center justify-between">
+            <h4 class="text-sm font-bold text-slate-900">전체 부서 가입 승인 대기</h4>
+            <span id="master-pending-count" class="text-xs font-semibold text-rose-600">0명 대기 중</span>
+          </div>
+          <div id="master-pending-list" class="space-y-2"></div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
+        <p class="text-[11px] text-slate-500">일반 선생님과 부서 임원·교역자 화면에는 이 마스터 버튼이 표시되지 않습니다.</p>
+        <button type="button" id="done-master-modal" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Photo Lightbox Viewer + Download -->
+  <div id="lightbox-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/85 p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl">
+      <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <h3 id="lightbox-title" class="text-sm font-bold text-slate-900 truncate"></h3>
+          <p id="lightbox-meta" class="text-[11px] text-slate-500 truncate"></p>
+        </div>
+        <button type="button" id="close-lightbox-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="bg-slate-900 flex items-center justify-center p-3 max-h-[70vh] overflow-auto">
+        <img id="lightbox-img" src="" alt="사진 크게 보기" class="max-h-[65vh] w-auto max-w-full rounded-lg object-contain" />
+      </div>
+      <div class="px-4 py-3 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+        <button type="button" id="lightbox-delete-btn" class="hidden px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition">사진 삭제</button>
+        <div class="flex items-center gap-2 ml-auto">
+          <a id="lightbox-download-link" href="#" download="photo.jpg" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition inline-flex items-center gap-1.5">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>사진 다운로드</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden items-center gap-2 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg text-sm font-medium transition max-w-md">
+    <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+    <span id="toast-message">처리되었습니다.</span>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
