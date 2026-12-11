@@ -3875,7 +3875,8 @@ function setAuthModeTab(mode) {
       ? 'py-2 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-sm transition'
       : 'py-2 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
   }
-  if (state.accounts.length > 0) {
+  const hasAccounts = isSupabaseEnv() ? state.hasRemoteAccounts : state.accounts.length > 0;
+  if (hasAccounts) {
     document.getElementById('login-form').classList.toggle('hidden', isSignup);
     document.getElementById('signup-form').classList.toggle('hidden', !isSignup);
     document.getElementById('signup-error-msg').classList.add('hidden');
