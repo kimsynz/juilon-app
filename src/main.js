@@ -125,6 +125,16 @@ function isGasEnv() {
   return false;
 }
 
+async function sbFetchMyProfile(userId) {
+  if (!supabase || !userId) return { data: null, error: null };
+  let { data, error } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
+  if (!error && data && data.id) return { data, error: null };
+  const rpcRes = await supabase.rpc('my_profile');
+  const rpcProf = Array.isArray(rpcRes.data) ? rpcRes.data[0] : rpcRes.data;
+  if (!rpcRes.error && rpcProf && rpcProf.id) return { data: rpcProf, error: null };
+  return { data: null, error: error || rpcRes.error || null };
+}
+
 async function sbLoadBootInfo() {
   if (!supabase) return;
   const { data, error } = await supabase.rpc('get_public_boot_info');
@@ -2502,9 +2512,9 @@ document.getElementById('login-form').addEventListener('submit', async e => {
       errEl.classList.remove('hidden');
       return;
     }
-    const { data: prof, error: profErr } = await supabase.from('profiles').select('*').eq('id', data.user.id).maybeSingle();
+    const { data: prof, error: profErr } = await sbFetchMyProfile(data.user.id);
     if (profErr || !prof) {
-      errEl.textContent = '사용자 프로필 정보를 찾을 수 없습니다.';
+      errEl.textContent = '사용자 프로필 정보를 찾을 수 없습니다.' + (profErr && profErr.message ? ` (${profErr.message})` : '');
       errEl.classList.remove('hidden');
       await supabase.auth.signOut();
       return;
@@ -4263,7 +4273,7 @@ async function bootApp() {
     await sbLoadBootInfo();
     const { data: sessData } = await supabase.auth.getSession();
     if (sessData && sessData.session && sessData.session.user) {
-      const { data: prof } = await supabase.from('profiles').select('*').eq('id', sessData.session.user.id).maybeSingle();
+      const { data: prof } = await sbFetchMyProfile(sessData.session.user.id);
       if (prof && prof.status === 'approved') {
         const revDept = {};
         Object.entries(state.deptIdMap).forEach(([k, v]) => { revDept[v] = k; });
@@ -4290,4 +4300,3 @@ async function bootApp() {
   syncFromSheet(false);
 }
 bootApp();
-  
