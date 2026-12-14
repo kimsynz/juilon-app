@@ -1371,10 +1371,21 @@ function renderOfficerDashboard() {
     btn.addEventListener('click', () => openAccountModal(btn.dataset.accId));
   });
   accBody.querySelectorAll('.delete-acc-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      state.accounts = state.accounts.filter(a => a.id !== btn.dataset.accId);
+    btn.addEventListener('click', async () => {
+      const rmId = btn.dataset.accId;
+      const acc = state.accounts.find(a => a.id === rmId);
+      if (!confirm(`'${acc ? acc.name : '해당'}' 계정을 정말 삭제(거절)하시겠습니까?`)) return;
+      if (isSupabaseEnv() && isUuid(rmId)) {
+        const { error } = await supabase.from('profiles').delete().eq('id', rmId);
+        if (error) {
+          showToast('계정 삭제 실패: ' + error.message);
+          return;
+        }
+      }
+      state.accounts = state.accounts.filter(a => a.id !== rmId);
       saveState();
       renderOfficerDashboard();
+      if (isSystemAdmin()) renderMasterConsole();
       showToast('계정이 삭제(거절)되었습니다.');
     });
   });
@@ -1872,8 +1883,18 @@ function renderRosterTab() {
     btn.addEventListener('click', () => openStudentModal(btn.dataset.id));
   });
   tbody.querySelectorAll('.delete-student-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      state.students = state.students.filter(s => s.id !== btn.dataset.id);
+    btn.addEventListener('click', async () => {
+      const stuId = btn.dataset.id;
+      const stu = state.students.find(s => s.id === stuId);
+      if (!confirm(`'${stu ? stu.name : '해당'}' 학생을 명단에서 삭제하시겠습니까?\n(출결 기록도 함께 삭제됩니다.)`)) return;
+      if (isSupabaseEnv() && isUuid(stuId)) {
+        const { error } = await supabase.from('students').delete().eq('id', stuId);
+        if (error) {
+          showToast('학생 삭제 실패: ' + error.message);
+          return;
+        }
+      }
+      state.students = state.students.filter(s => s.id !== stuId);
       saveState();
       renderAll();
       showToast('학생이 명단에서 삭제되었습니다.');
@@ -2792,25 +2813,71 @@ function renderMasterConsole() {
             <p class="text-[11px] text-slate-500 mt-0.5">학생 ${stCount}명 · 임원·교역자 ${offCount}명${pendCount > 0 ? ` · <strong class="text-rose-600">승인대기 ${pendCount}명</strong>` : ''}</p>
           </div>
         </div>
-        <div class="flex items-center justify-end gap-1.5">
-          ${isCurrent
-            ? '<span class="text-[11px] font-semibold text-indigo-700">현재 부서 열람 중</span>'
-            : `<button type="button" data-enter-dept="${escapeHtml(d)}" class="master-enter-dept-btn px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">이 부서로 입장</button>`}
+        <div class="flex items-center justify-between gap-1.5">
+          <div>
+            ${depts.length > 1
+              ? `<button type="button" data-delete-dept="${escapeHtml(d)}" class="master-delete-dept-btn px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 text-xs font-semibold transition">부서 삭제</button>`
+              : ''}
+          </div>
+          <div>
+            ${isCurrent
+              ? '<span class="text-[11px] font-semibold text-indigo-700">현재 부서 열람 중</span>'
+              : `<button type="button" data-enter-dept="${escapeHtml(d)}" class="master-enter-dept-btn px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">이 부서로 입장</button>`}
+          </div>
         </div>
       </div>
     `;
   }).join('');
 
   listEl.querySelectorAll('.master-enter-dept-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const targetDept = btn.dataset.enterDept;
       if (!targetDept) return;
       switchActiveDepartment(targetDept);
+      if (isSupabaseEnv() && state.deptIdMap[targetDept]) {
+        await sbLoadDepartmentData(state.deptIdMap[targetDept]);
+      }
       saveState();
       applyRolePermissionsUI();
       renderAll();
       closeMasterModal();
       showToast(`'${targetDept}' 부서 화면으로 전환했습니다.`);
+    });
+  });
+
+  listEl.querySelectorAll('.master-delete-dept-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const targetDept = btn.dataset.deleteDept;
+      if (!targetDept) return;
+      if (state.departments.length <= 1) {
+        showToast('최소 1개의 부서는 남겨두어야 합니다.');
+        return;
+      }
+      if (!confirm(`정말 '${targetDept}' 부서를 삭제하시겠습니까?\n해당 부서의 학생 명단·출결·헌금·주보 데이터가 모두 삭제됩니다.`)) return;
+      const targetDeptId = state.deptIdMap ? state.deptIdMap[targetDept] : null;
+      if (isSupabaseEnv() && targetDeptId) {
+        const { error } = await supabase.from('departments').delete().eq('id', targetDeptId);
+        if (error) {
+          showToast('부서 삭제 실패: ' + error.message);
+          return;
+        }
+      }
+      const wasCurrent = state.deptName === targetDept;
+      state.departments = state.departments.filter(d => d !== targetDept);
+      delete state.deptData[targetDept];
+      if (state.deptIdMap) delete state.deptIdMap[targetDept];
+      if (wasCurrent && state.departments.length > 0) {
+        const nextDept = state.departments[0];
+        switchActiveDepartment(nextDept, { skipSnapshot: true });
+        if (isSupabaseEnv() && state.deptIdMap[nextDept]) {
+          await sbLoadDepartmentData(state.deptIdMap[nextDept]);
+        }
+      }
+      saveState();
+      applyRolePermissionsUI();
+      renderAll();
+      renderMasterConsole();
+      showToast(`'${targetDept}' 부서가 삭제되었습니다.`);
     });
   });
 
