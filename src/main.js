@@ -961,7 +961,7 @@ function getByteLength(str) {
 function renderLoginScreen() {
   const hasAccounts = isSupabaseEnv() ? state.hasRemoteAccounts : state.accounts.length > 0;
   document.getElementById('setup-form').classList.toggle('hidden', hasAccounts);
-  document.getElementById('auth-mode-tabs').classList.toggle('hidden', !hasAccounts);
+  const authTabsEl = document.getElementById('auth-mode-tabs'); if (authTabsEl) authTabsEl.classList.add('hidden');
   document.getElementById('login-form').classList.toggle('hidden', !hasAccounts);
   document.getElementById('signup-form').classList.add('hidden');
   setAuthModeTab('login');
@@ -976,8 +976,10 @@ function renderLoginScreen() {
 
   const suDept = document.getElementById('su-dept');
   if (suDept) {
-    const depts = state.departments && state.departments.length > 0 ? state.departments : [state.deptName || '중등1부'];
-    suDept.innerHTML = depts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+    const depts = state.departments && state.departments.length > 0 ? state.departments : [];
+    suDept.innerHTML = '<option value="" disabled selected>소속 부서를 선택해 주세요</option>' +
+      depts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+    suDept.value = '';
   }
   refreshSignupClassList();
   document.getElementById('login-id-input').value = '';
@@ -990,7 +992,11 @@ async function refreshSignupClassList() {
   const suClassList = document.getElementById('signup-class-list');
   const suDept = document.getElementById('su-dept');
   if (!suClassList) return;
-  const chosenDept = suDept ? suDept.value : state.deptName;
+  const chosenDept = suDept ? suDept.value : '';
+  if (!chosenDept) {
+    suClassList.innerHTML = '';
+    return;
+  }
   if (isSupabaseEnv() && state.deptIdMap[chosenDept]) {
     const { data } = await supabase.rpc('get_public_dept_classes', { target_dept_id: state.deptIdMap[chosenDept] });
     if (Array.isArray(data)) {
@@ -4571,13 +4577,18 @@ document.getElementById('su-dept').addEventListener('change', refreshSignupClass
 
 document.getElementById('signup-form').addEventListener('submit', async e => {
   e.preventDefault();
-  const chosenDept = document.getElementById('su-dept').value || state.deptName;
+  const chosenDept = (document.getElementById('su-dept').value || '').trim();
   const name = document.getElementById('su-name').value.trim();
   const rawClass = document.getElementById('su-class').value.trim();
   const loginId = document.getElementById('su-login-id').value.trim();
   const pin = document.getElementById('su-pin').value.trim();
   const phone = document.getElementById('su-phone').value.trim();
   const errEl = document.getElementById('signup-error-msg');
+  if (!chosenDept) {
+    errEl.textContent = '소속 부서를 선택해 주세요.';
+    errEl.classList.remove('hidden');
+    return;
+  }
 
   if (isSupabaseEnv()) {
     const email = toAuthEmail(loginId);
