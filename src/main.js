@@ -67,7 +67,9 @@ let state = {
   selectedClass: '전체',
   searchQuery: '',
   statusFilter: 'all',
+  rosterGradeFilter: '전체',
   rosterClassFilter: '전체',
+  rosterGenderFilter: '전체',
   rosterSchoolFilter: '전체',
   dates: getRecentSundaysISO(4),
   awardsYear: String(new Date().getFullYear()),
@@ -2081,37 +2083,122 @@ function renderSmsHistory() {
 }
 
 // Tab 4: Roster (Filterable by Class AND School!)
+let selectedRosterIds = new Set();
+let lastFilteredRosterIds = [];
+
+function updateRosterBulkUI() {
+  const selBtn = document.getElementById('delete-selected-students-btn');
+  const allBtn = document.getElementById('delete-all-students-btn');
+  const allChk = document.getElementById('roster-select-all-chk');
+  const selCnt = selectedRosterIds.size;
+  if (selBtn) {
+    selBtn.textContent = `선택 삭제 (${selCnt})`;
+    selBtn.disabled = selCnt === 0;
+  }
+  if (allBtn) {
+    allBtn.disabled = lastFilteredRosterIds.length === 0;
+    allBtn.classList.toggle('opacity-40', lastFilteredRosterIds.length === 0);
+  }
+  if (allChk) {
+    allChk.checked = lastFilteredRosterIds.length > 0 && lastFilteredRosterIds.every(id => selectedRosterIds.has(id));
+  }
+}
+
+async function bulkDeleteStudentsByIds(idsToDelete, labelText) {
+  if (!idsToDelete || idsToDelete.length === 0) return;
+  const uuidIds = idsToDelete.filter(id => isUuid(id));
+  if (isSupabaseEnv() && uuidIds.length > 0) {
+    const { error } = await supabase.from('students').delete().in('id', uuidIds);
+    if (error) {
+      showToast('학생 일괄 삭제 실패: ' + error.message);
+      return;
+    }
+  }
+  const delSet = new Set(idsToDelete);
+  state.students = state.students.filter(s => !delSet.has(s.id));
+  idsToDelete.forEach(id => selectedRosterIds.delete(id));
+  snapshotCurrentDept();
+  saveState();
+  renderAll();
+  showToast(`${labelText} ${idsToDelete.length}명이 삭제되었습니다.`);
+}
+
+function getStudentGrade(stu) {
+  const raw = String((stu && stu.className) || '').trim();
+  const m = raw.match(/(\d+)\s*(?:학년|-|\.)/);
+  if (m) return `${m[1]}학년`;
+  return '기타/미분류';
+}
+
 function renderRosterTab() {
   const visible = getVisibleStudents();
+  const admin = isAdmin();
+  const gradeWrap = document.getElementById('roster-grade-filter-wrap');
+  if (gradeWrap) gradeWrap.classList.toggle('hidden', !admin);
   const classWrap = document.getElementById('roster-class-filter-wrap');
-  classWrap.classList.toggle('hidden', !isAdmin());
+  classWrap.classList.toggle('hidden', !admin);
 
-  const classes = getVisibleClasses();
-  if (!isAdmin()) {
+  // 1. Grade filter
+  const gradesSet = new Set(visible.map(s => getStudentGrade(s)));
+  const gradeList = ['전체', ...Array.from(gradesSet).sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }))];
+  if (!admin || !gradeList.includes(state.rosterGradeFilter)) state.rosterGradeFilter = '전체';
+  const gradeSelect = document.getElementById('roster-grade-filter');
+  if (gradeSelect) {
+    gradeSelect.innerHTML = gradeList.map(g => {
+      const cnt = g === '전체' ? visible.length : visible.filter(s => getStudentGrade(s) === g).length;
+      return `<option value="${escapeHtml(g)}" ${g === state.rosterGradeFilter ? 'selected' : ''}>${escapeHtml(g)} (${cnt}명)</option>`;
+    }).join('');
+  }
+  const gradeScoped = (!admin || state.rosterGradeFilter === '전체')
+    ? visible
+    : visible.filter(s => getStudentGrade(s) === state.rosterGradeFilter);
+
+  // 2. Class filter (within selected grade)
+  const classesSet = new Set(gradeScoped.map(s => s.className).filter(Boolean));
+  const classes = ['전체', ...Array.from(classesSet).sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }))];
+  if (!admin) {
     state.rosterClassFilter = state.currentUser.assignedClass;
   } else if (!classes.includes(state.rosterClassFilter)) {
     state.rosterClassFilter = '전체';
   }
-
   const classSelect = document.getElementById('roster-class-filter');
   classSelect.innerHTML = classes.map(cls => {
-    const cnt = cls === '전체' ? visible.length : visible.filter(s => isSameClass(s.className, cls)).length;
+    const cnt = cls === '전체' ? gradeScoped.length : gradeScoped.filter(s => isSameClass(s.className, cls)).length;
     return `<option value="${escapeHtml(cls)}" ${cls === state.rosterClassFilter ? 'selected' : ''}>${escapeHtml(cls)} (${cnt}명)</option>`;
   }).join('');
+  const classScoped = (!admin || state.rosterClassFilter === '전체')
+    ? gradeScoped
+    : gradeScoped.filter(s => isSameClass(s.className, state.rosterClassFilter));
 
-  const classScoped = (!isAdmin() || state.rosterClassFilter === '전체')
-    ? visible
-    : visible.filter(s => isSameClass(s.className, state.rosterClassFilter));
+  // 3. Gender filter
+  const genderOptions = ['전체', '남', '여'];
+  if (classScoped.some(s => !s.gender)) genderOptions.push('미입력');
+  if (!genderOptions.includes(state.rosterGenderFilter)) state.rosterGenderFilter = '전체';
+  const genderSelect = document.getElementById('roster-gender-filter');
+  if (genderSelect) {
+    genderSelect.innerHTML = genderOptions.map(gd => {
+      const cnt = gd === '전체'
+        ? classScoped.length
+        : (gd === '미입력' ? classScoped.filter(s => !s.gender).length : classScoped.filter(s => s.gender === gd).length);
+      return `<option value="${escapeHtml(gd)}" ${gd === state.rosterGenderFilter ? 'selected' : ''}>${escapeHtml(gd)} (${cnt}명)</option>`;
+    }).join('');
+  }
+  const genderScoped = state.rosterGenderFilter === '전체'
+    ? classScoped
+    : (state.rosterGenderFilter === '미입력'
+      ? classScoped.filter(s => !s.gender)
+      : classScoped.filter(s => s.gender === state.rosterGenderFilter));
 
-  const schoolsSet = new Set(classScoped.map(s => (s.school || '').trim() || '미입력'));
-  const schoolList = ['전체', ...Array.from(schoolsSet).sort()];
+  // 4. School filter
+  const schoolsSet = new Set(genderScoped.map(s => (s.school || '').trim() || '미입력'));
+  const schoolList = ['전체', ...Array.from(schoolsSet).sort((a, b) => a.localeCompare(b, 'ko'))];
   if (!schoolList.includes(state.rosterSchoolFilter)) state.rosterSchoolFilter = '전체';
 
   const schoolSelect = document.getElementById('roster-school-filter');
   schoolSelect.innerHTML = schoolList.map(sch => {
     const cnt = sch === '전체'
-      ? classScoped.length
-      : classScoped.filter(s => ((s.school || '').trim() || '미입력') === sch).length;
+      ? genderScoped.length
+      : genderScoped.filter(s => ((s.school || '').trim() || '미입력') === sch).length;
     return `<option value="${escapeHtml(sch)}" ${sch === state.rosterSchoolFilter ? 'selected' : ''}>${escapeHtml(sch)} (${cnt}명)</option>`;
   }).join('');
 
@@ -2119,8 +2206,8 @@ function renderRosterTab() {
   pillsEl.innerHTML = schoolList.map(sch => {
     const active = sch === state.rosterSchoolFilter;
     const cnt = sch === '전체'
-      ? classScoped.length
-      : classScoped.filter(s => ((s.school || '').trim() || '미입력') === sch).length;
+      ? genderScoped.length
+      : genderScoped.filter(s => ((s.school || '').trim() || '미입력') === sch).length;
     return `
       <button type="button" data-school="${escapeHtml(sch)}" class="roster-school-pill px-2.5 py-1 rounded-full text-xs font-semibold transition whitespace-nowrap border ${
         active ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
@@ -2135,26 +2222,42 @@ function renderRosterTab() {
     });
   });
 
+  const hasActiveFilter = (admin && state.rosterGradeFilter !== '전체')
+    || (admin && state.rosterClassFilter !== '전체')
+    || state.rosterGenderFilter !== '전체'
+    || state.rosterSchoolFilter !== '전체';
+  const resetBtn = document.getElementById('roster-reset-filters-btn');
+  if (resetBtn) resetBtn.classList.toggle('hidden', !hasActiveFilter);
+
   const filtered = state.rosterSchoolFilter === '전체'
-    ? classScoped
-    : classScoped.filter(s => ((s.school || '').trim() || '미입력') === state.rosterSchoolFilter);
+    ? genderScoped
+    : genderScoped.filter(s => ((s.school || '').trim() || '미입력') === state.rosterSchoolFilter);
 
   const mCnt = filtered.filter(s => s.gender === '남').length;
   const fCnt = filtered.filter(s => s.gender === '여').length;
   document.getElementById('roster-total-badge').textContent = (mCnt || fCnt) ? `${filtered.length}명 (남 ${mCnt} · 여 ${fCnt})` : `${filtered.length}명`;
   const tbody = document.getElementById('roster-table-body');
 
+  const filteredIds = filtered.map(s => s.id);
+  const filteredIdSet = new Set(filteredIds);
+  Array.from(selectedRosterIds).forEach(id => { if (!filteredIdSet.has(id)) selectedRosterIds.delete(id); });
+  lastFilteredRosterIds = filteredIds;
+  updateRosterBulkUI();
+
   if (visible.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="10" class="py-10 text-center text-slate-400 text-sm">등록된 학생이 없습니다. 오른쪽 위 '학생 추가' 또는 'CSV 불러오기'로 학생을 등록해 주세요.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="11" class="py-10 text-center text-slate-400 text-sm">등록된 학생이 없습니다. 오른쪽 위 '학생 추가' 또는 'CSV 불러오기'로 학생을 등록해 주세요.</td></tr>`;
     return;
   }
   if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="10" class="py-10 text-center text-slate-400 text-sm">선택한 학교에 해당하는 학생이 없습니다.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="11" class="py-10 text-center text-slate-400 text-sm">선택한 학교에 해당하는 학생이 없습니다.</td></tr>`;
     return;
   }
 
   tbody.innerHTML = filtered.map(s => `
-    <tr class="hover:bg-slate-50/70 transition">
+    <tr class="hover:bg-slate-50/70 transition ${selectedRosterIds.has(s.id) ? 'bg-rose-50/40' : ''}">
+      <td class="py-3 pl-4 pr-2 w-10">
+        <input type="checkbox" data-sid="${s.id}" class="roster-row-chk w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer" ${selectedRosterIds.has(s.id) ? 'checked' : ''} />
+      </td>
       <td class="py-3 px-4 font-bold text-slate-900">
         <div class="flex items-center gap-2.5">
           <button type="button" data-avatar-sid="${s.id}" class="roster-avatar-btn w-8 h-8 rounded-full overflow-hidden bg-indigo-50 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0 border border-indigo-100">
@@ -2183,6 +2286,15 @@ function renderRosterTab() {
     </tr>
   `).join('');
 
+  tbody.querySelectorAll('.roster-row-chk').forEach(chk => {
+    chk.addEventListener('change', () => {
+      const sid = chk.dataset.sid;
+      if (chk.checked) selectedRosterIds.add(sid);
+      else selectedRosterIds.delete(sid);
+      chk.closest('tr').classList.toggle('bg-rose-50/40', chk.checked);
+      updateRosterBulkUI();
+    });
+  });
   tbody.querySelectorAll('.roster-avatar-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const stu = state.students.find(x => x.id === btn.dataset.avatarSid);
@@ -3827,6 +3939,70 @@ document.getElementById('send-direct-api-btn').addEventListener('click', () => {
   const cleanMsg = msg.replace(/\{학생이름\}/g, '자녀');
   triggerDirectSms(phones, cleanMsg, state.bulletinImages, { recipientsPreview: preview });
 });
+
+const rosterSelectAllChk = document.getElementById('roster-select-all-chk');
+if (rosterSelectAllChk) {
+  rosterSelectAllChk.addEventListener('change', () => {
+    if (rosterSelectAllChk.checked) {
+      lastFilteredRosterIds.forEach(id => selectedRosterIds.add(id));
+    } else {
+      lastFilteredRosterIds.forEach(id => selectedRosterIds.delete(id));
+    }
+    renderRosterTab();
+  });
+}
+
+const delSelStuBtn = document.getElementById('delete-selected-students-btn');
+if (delSelStuBtn) {
+  delSelStuBtn.addEventListener('click', async () => {
+    const ids = Array.from(selectedRosterIds);
+    if (ids.length === 0) return;
+    if (!confirm(`선택한 학생 ${ids.length}명을 명단에서 삭제하시겠습니까?\n(해당 학생들의 출결 기록도 함께 삭제됩니다.)`)) return;
+    await bulkDeleteStudentsByIds(ids, '선택한 학생');
+  });
+}
+
+const delAllStuBtn = document.getElementById('delete-all-students-btn');
+if (delAllStuBtn) {
+  delAllStuBtn.addEventListener('click', async () => {
+    const ids = [...lastFilteredRosterIds];
+    if (ids.length === 0) {
+      showToast('삭제할 학생이 없습니다.');
+      return;
+    }
+    const scopeLabel = (state.rosterGradeFilter === '전체' && state.rosterClassFilter === '전체' && state.rosterGenderFilter === '전체' && state.rosterSchoolFilter === '전체')
+      ? `'${state.deptName}' 전체 학생 ${ids.length}명`
+      : `현재 필터링된 학생 ${ids.length}명`;
+    if (!confirm(`정말 ${scopeLabel}을 모두 삭제하시겠습니까?\n삭제 후에는 복구할 수 없으며 출결 기록도 함께 삭제됩니다.`)) return;
+    await bulkDeleteStudentsByIds(ids, '학생');
+  });
+}
+
+const rosterGradeSel = document.getElementById('roster-grade-filter');
+if (rosterGradeSel) {
+  rosterGradeSel.addEventListener('change', e => {
+    state.rosterGradeFilter = e.target.value;
+    state.rosterClassFilter = '전체';
+    renderRosterTab();
+  });
+}
+const rosterGenderSel = document.getElementById('roster-gender-filter');
+if (rosterGenderSel) {
+  rosterGenderSel.addEventListener('change', e => {
+    state.rosterGenderFilter = e.target.value;
+    renderRosterTab();
+  });
+}
+const rosterResetBtn = document.getElementById('roster-reset-filters-btn');
+if (rosterResetBtn) {
+  rosterResetBtn.addEventListener('click', () => {
+    state.rosterGradeFilter = '전체';
+    if (isAdmin()) state.rosterClassFilter = '전체';
+    state.rosterGenderFilter = '전체';
+    state.rosterSchoolFilter = '전체';
+    renderRosterTab();
+  });
+}
 
 document.getElementById('roster-school-filter').addEventListener('change', e => {
   state.rosterSchoolFilter = e.target.value;
