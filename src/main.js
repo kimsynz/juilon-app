@@ -148,6 +148,13 @@ async function sbFetchMyProfile(userId) {
   return { data: null, error: error || rpcRes.error || null };
 }
 
+async function sbDeleteAccount(userId) {
+  if (!supabase || !isUuid(userId)) return { error: null };
+  const rpcRes = await supabase.rpc('delete_user_account', { target_user_id: userId });
+  if (!rpcRes.error) return { error: null };
+  return await supabase.from('profiles').delete().eq('id', userId);
+}
+
 async function sbLoadBootInfo() {
   if (!supabase) return;
   const { data, error } = await supabase.rpc('get_public_boot_info');
@@ -563,7 +570,7 @@ function renderMasterHomeView() {
           const rmId = btn.dataset.accId;
           if (!confirm('이 가입 신청을 거절(삭제)하시겠습니까?')) return;
           if (isSupabaseEnv() && isUuid(rmId)) {
-            const { error } = await supabase.from('profiles').delete().eq('id', rmId);
+            const { error } = await sbDeleteAccount(rmId);
             if (error) { showToast('거절 실패: ' + error.message); return; }
           }
           state.accounts = state.accounts.filter(a => a.id !== rmId);
@@ -1694,7 +1701,7 @@ function renderOfficerDashboard() {
       const acc = state.accounts.find(a => a.id === rmId);
       if (!confirm(`'${acc ? acc.name : '해당'}' 계정을 정말 삭제(거절)하시겠습니까?`)) return;
       if (isSupabaseEnv() && isUuid(rmId)) {
-        const { error } = await supabase.from('profiles').delete().eq('id', rmId);
+        const { error } = await sbDeleteAccount(rmId);
         if (error) {
           showToast('계정 삭제 실패: ' + error.message);
           return;
@@ -3356,7 +3363,7 @@ function renderMasterConsole() {
       btn.addEventListener('click', () => {
         const rmId = btn.dataset.accId;
         state.accounts = state.accounts.filter(a => a.id !== rmId);
-        if (isSupabaseEnv() && isUuid(rmId)) supabase.from('profiles').delete().eq('id', rmId).then(() => {});
+        if (isSupabaseEnv() && isUuid(rmId)) sbDeleteAccount(rmId).then(() => {});
         saveState();
         applyRolePermissionsUI();
         renderOfficerDashboard();
