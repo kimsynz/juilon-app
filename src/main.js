@@ -4661,6 +4661,8 @@ document.getElementById('signup-form').addEventListener('submit', async e => {
 });
 
 document.getElementById('open-my-pw-btn').addEventListener('click', () => {
+  const wdSec = document.getElementById('self-withdraw-section');
+  if (wdSec) wdSec.classList.toggle('hidden', isSystemAdmin());
   document.getElementById('my-pw-form').reset();
   const modal = document.getElementById('my-pw-modal');
   modal.classList.remove('hidden');
@@ -4672,6 +4674,26 @@ function closeMyPwModal() {
 }
 document.getElementById('close-my-pw-modal').addEventListener('click', closeMyPwModal);
 document.getElementById('cancel-my-pw-modal').addEventListener('click', closeMyPwModal);
+const selfWithdrawBtn = document.getElementById('self-withdraw-btn');
+if (selfWithdrawBtn) {
+  selfWithdrawBtn.addEventListener('click', async () => {
+    if (!state.currentUser || isSystemAdmin()) return;
+    if (!confirm('정말 주일온에서 회원 탈퇴하시겠습니까?\n탈퇴 시 계정 정보가 즉시 삭제되며, 나중에 같은 아이디로 다시 가입할 수 있습니다.')) return;
+    const myId = state.currentUser.id;
+    if (isSupabaseEnv()) {
+      const { error } = await supabase.rpc('delete_my_account');
+      if (error) {
+        showToast('회원 탈퇴 실패: ' + error.message);
+        return;
+      }
+    }
+    state.accounts = state.accounts.filter(a => a.id !== myId);
+    saveState();
+    closeMyPwModal();
+    await logout();
+    showToast('회원 탈퇴가 완료되었습니다.');
+  });
+}
 document.getElementById('my-pw-form').addEventListener('submit', async e => {
   e.preventDefault();
   if (!state.currentUser) return;
