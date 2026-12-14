@@ -305,6 +305,276 @@ async function sbLoadDepartmentData(deptId) {
   setSyncLabel('클라우드 동기화됨');
 }
 
+let masterOverview = {
+  latestDate: getLatestSundayISO(),
+  byDept: {}
+};
+
+async function sbLoadMasterOverview() {
+  if (!isSystemAdmin()) return;
+  const latestDate = getLatestSundayISO();
+  masterOverview.latestDate = latestDate;
+  if (!isSupabaseEnv()) {
+    const byDept = {};
+    (state.departments || []).forEach(d => {
+      const b = state.deptData[d] || {};
+      const stus = Array.isArray(b.students) ? b.students : [];
+      const dayRecs = (b.records && b.records[latestDate]) ? b.records[latestDate] : {};
+      let present = 0;
+      stus.forEach(s => {
+        const st = dayRecs[s.id] ? dayRecs[s.id].status : 'unchecked';
+        if (st === 'present' || st === 'online') present++;
+      });
+      const off = (b.offerings && b.offerings[latestDate]) ? Number(b.offerings[latestDate].amount || 0) : 0;
+      byDept[d] = { students: stus.length, present, offering: off };
+    });
+    masterOverview.byDept = byDept;
+    return;
+  }
+  await sbLoadBootInfo();
+  const [stuRes, attRes, offRes, profRes] = await Promise.all([
+    supabase.from('students').select('id, dept_id'),
+    supabase.from('attendance_records').select('dept_id, student_id, status').eq('service_date', latestDate),
+    supabase.from('offerings').select('dept_id, sunday_amount, thanksgiving_amount, tithe_amount, other_amount').eq('service_date', latestDate),
+    supabase.from('profiles').select('*').order('created_at', { ascending: true })
+  ]);
+  const revDept = {};
+  Object.entries(state.deptIdMap || {}).forEach(([k, v]) => { revDept[v] = k; });
+  if (Array.isArray(profRes.data)) {
+    state.accounts = profRes.data.map(p => ({
+      id: p.id,
+      loginId: p.login_id,
+      email: p.email,
+      name: p.name,
+      role: p.role,
+      title: getRoleTitle(p.role),
+      dept: p.role === 'admin' ? '전체' : (revDept[p.dept_id] || state.deptName),
+      deptId: p.dept_id,
+      assignedClass: p.assigned_class || '미배정',
+      phone: p.phone || '',
+      status: p.status,
+      pin: '******'
+    }));
+  }
+  const byDept = {};
+  (state.departments || []).forEach(d => { byDept[d] = { students: 0, present: 0, offering: 0 }; });
+  (stuRes.data || []).forEach(s => {
+    const dn = revDept[s.dept_id];
+    if (dn && byDept[dn]) byDept[dn].students++;
+  });
+  (attRes.data || []).forEach(a => {
+    const dn = revDept[a.dept_id];
+    if (dn && byDept[dn] && (a.status === 'present' || a.status === 'online')) byDept[dn].present++;
+  });
+  (offRes.data || []).forEach(o => {
+    const dn = revDept[o.dept_id];
+    if (dn && byDept[dn]) {
+      byDept[dn].offering += Number(o.sunday_amount || 0) + Number(o.thanksgiving_amount || 0) + Number(o.tithe_amount || 0) + Number(o.other_amount || 0);
+    }
+  });
+  masterOverview.byDept = byDept;
+}
+
+async function openMasterHome() {
+  if (!isSystemAdmin()) return;
+  document.getElementById('login-screen').classList.add('hidden');
+  document.getElementById('app-shell').classList.add('hidden');
+  document.getElementById('master-home-view').classList.remove('hidden');
+  renderMasterHomeView();
+  await sbLoadMasterOverview();
+  renderMasterHomeView();
+}
+
+async function enterDepartmentFromMaster(targetDept) {
+  if (!targetDept) return;
+  switchActiveDepartment(targetDept);
+  if (isSupabaseEnv() && state.deptIdMap[targetDept]) {
+    await sbLoadDepartmentData(state.deptIdMap[targetDept]);
+  }
+  document.getElementById('master-home-view').classList.add('hidden');
+  document.getElementById('app-shell').classList.remove('hidden');
+  saveState();
+  applyRolePermissionsUI();
+  switchTab('analytics');
+  renderAll();
+  showToast(`'${targetDept}' 부서 화면으로 입장했습니다.`);
+}
+
+let lastMhIssuedDirectorText = '';
+function renderMasterHomeView() {
+  if (!isSystemAdmin()) return;
+  const depts = state.departments && state.departments.length > 0 ? state.departments : [state.deptName || '중등1부'];
+  const latestDate = masterOverview.latestDate || getLatestSundayISO();
+  const subEl = document.getElementById('mh-date-subtitle');
+  if (subEl) subEl.textContent = `최근 주일(${latestDate}) 기준 · 전체 부서 통합 현황`;
+  const attDateEl = document.getElementById('mh-kpi-att-date');
+  if (attDateEl) attDateEl.textContent = `${latestDate} 주일 기준`;
+
+  let totalStudents = 0, totalPresent = 0, totalOffering = 0;
+  depts.forEach(d => {
+    const info = masterOverview.byDept[d] || { students: 0, present: 0, offering: 0 };
+    totalStudents += info.students;
+    totalPresent += info.present;
+    totalOffering += info.offering;
+  });
+  const totalRate = totalStudents > 0 ? Math.round((totalPresent / totalStudents) * 100) : 0;
+  const pendingAll = state.accounts.filter(a => a.status === 'pending');
+
+  const elDepts = document.getElementById('mh-kpi-depts');
+  if (elDepts) elDepts.textContent = `${depts.length}개`;
+  const elStus = document.getElementById('mh-kpi-students');
+  if (elStus) elStus.textContent = `${totalStudents}명`;
+  const elAtt = document.getElementById('mh-kpi-attendance');
+  if (elAtt) elAtt.innerHTML = `${totalPresent}명 <span class="text-sm font-bold text-slate-400">(${totalRate}%)</span>`;
+  const elOff = document.getElementById('mh-kpi-offering');
+  if (elOff) elOff.textContent = formatWon(totalOffering);
+  const elPendNote = document.getElementById('mh-kpi-pending-note');
+  if (elPendNote) {
+    elPendNote.innerHTML = pendingAll.length > 0
+      ? `<span class="text-rose-600 font-bold">승인 대기 ${pendingAll.length}명</span>`
+      : '승인 대기 0명';
+  }
+  const badgeEl = document.getElementById('mh-dept-count-badge');
+  if (badgeEl) badgeEl.textContent = `총 ${depts.length}개 부서`;
+
+  const dirSel = document.getElementById('mh-dir-dept');
+  if (dirSel) {
+    const prev = dirSel.value;
+    dirSel.innerHTML = depts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+    if (prev && depts.includes(prev)) dirSel.value = prev;
+  }
+
+  const listEl = document.getElementById('mh-dept-list');
+  if (listEl) {
+    listEl.innerHTML = depts.map(d => {
+      const info = masterOverview.byDept[d] || { students: 0, present: 0, offering: 0 };
+      const rate = info.students > 0 ? Math.round((info.present / info.students) * 100) : 0;
+      const mgrCount = state.accounts.filter(a => (a.role === 'director' || a.role === 'officer') && a.status !== 'pending' && (a.dept || state.deptName) === d).length;
+      const pendCount = state.accounts.filter(a => a.status === 'pending' && (a.dept || state.deptName) === d).length;
+      return `
+        <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/40 hover:border-indigo-300 hover:bg-white transition flex flex-col justify-between gap-3">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-base font-extrabold text-slate-900">${escapeHtml(d)}</span>
+              ${pendCount > 0 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">승인대기 ${pendCount}</span>` : `<span class="text-[11px] text-slate-400">관리자 ${mgrCount}명</span>`}
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-center">
+              <div class="bg-white rounded-xl border border-slate-100 py-2 px-1">
+                <p class="text-[10px] text-slate-400">재적</p>
+                <p class="text-xs sm:text-sm font-bold text-slate-800">${info.students}명</p>
+              </div>
+              <div class="bg-white rounded-xl border border-slate-100 py-2 px-1">
+                <p class="text-[10px] text-slate-400">금주 출석</p>
+                <p class="text-xs sm:text-sm font-bold text-emerald-600">${info.present}명 (${rate}%)</p>
+              </div>
+              <div class="bg-white rounded-xl border border-slate-100 py-2 px-1">
+                <p class="text-[10px] text-slate-400">금주 헌금</p>
+                <p class="text-xs sm:text-sm font-bold text-amber-600">${formatWon(info.offering)}</p>
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <div>
+              ${depts.length > 1
+                ? `<button type="button" data-delete-dept="${escapeHtml(d)}" class="mh-delete-dept-btn px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 text-xs font-semibold transition">부서 삭제</button>`
+                : ''}
+            </div>
+            <button type="button" data-enter-dept="${escapeHtml(d)}" class="mh-enter-dept-btn px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-xs font-bold transition shadow-sm">이 부서로 입장 →</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('.mh-enter-dept-btn').forEach(btn => {
+      btn.addEventListener('click', () => enterDepartmentFromMaster(btn.dataset.enterDept));
+    });
+    listEl.querySelectorAll('.mh-delete-dept-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const targetDept = btn.dataset.deleteDept;
+        if (!targetDept || state.departments.length <= 1) return;
+        if (!confirm(`정말 '${targetDept}' 부서를 삭제하시겠습니까?\n해당 부서의 학생 명단·출결·헌금·주보 데이터가 모두 삭제됩니다.`)) return;
+        const targetDeptId = state.deptIdMap ? state.deptIdMap[targetDept] : null;
+        if (isSupabaseEnv() && targetDeptId) {
+          const { error } = await supabase.from('departments').delete().eq('id', targetDeptId);
+          if (error) { showToast('부서 삭제 실패: ' + error.message); return; }
+        }
+        state.departments = state.departments.filter(d => d !== targetDept);
+        delete state.deptData[targetDept];
+        if (state.deptIdMap) delete state.deptIdMap[targetDept];
+        delete masterOverview.byDept[targetDept];
+        if (state.deptName === targetDept && state.departments.length > 0) state.deptName = state.departments[0];
+        saveState();
+        renderMasterHomeView();
+        showToast(`'${targetDept}' 부서가 삭제되었습니다.`);
+      });
+    });
+  }
+
+  const pendCountEl = document.getElementById('mh-pending-count');
+  if (pendCountEl) pendCountEl.textContent = `${pendingAll.length}명 대기 중`;
+  const pendEl = document.getElementById('mh-pending-list');
+  if (pendEl) {
+    if (pendingAll.length === 0) {
+      pendEl.innerHTML = '<div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-center text-xs text-slate-400">현재 전체 부서에 승인 대기 중인 가입 신청이 없습니다.</div>';
+    } else {
+      pendEl.innerHTML = pendingAll.map(acc => `
+        <div class="p-3 rounded-xl bg-amber-50/60 border border-amber-200 flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-900">${escapeHtml(acc.dept || state.deptName)}</span>
+              <span class="text-xs font-bold text-slate-900">${escapeHtml(acc.name)}</span>
+              <span class="text-[11px] text-slate-500">(${escapeHtml(acc.loginId || '')})</span>
+            </div>
+            <p class="text-[11px] text-slate-600 mt-0.5">희망 반: ${escapeHtml(acc.assignedClass || '미배정')} · 연락처: ${escapeHtml(acc.phone || '-')}</p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
+            <button type="button" data-acc-id="${acc.id}" data-approve-role="teacher" class="mh-approve-btn px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">일반 승인</button>
+            <button type="button" data-acc-id="${acc.id}" data-approve-role="officer" class="mh-approve-btn px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">임원 승인</button>
+            <button type="button" data-acc-id="${acc.id}" data-approve-role="director" class="mh-approve-btn px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">부장·교역자</button>
+            <button type="button" data-acc-id="${acc.id}" class="mh-reject-btn px-2 py-1 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold">거절</button>
+          </div>
+        </div>
+      `).join('');
+
+      pendEl.querySelectorAll('.mh-approve-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const target = state.accounts.find(a => a.id === btn.dataset.accId);
+          if (!target) return;
+          const nextRole = btn.dataset.approveRole || 'teacher';
+          const nextClass = (nextRole !== 'teacher' && target.assignedClass === '미배정') ? '전체' : target.assignedClass;
+          if (isSupabaseEnv() && isUuid(target.id)) {
+            const { error } = await supabase.from('profiles').update({ status: 'approved', role: nextRole, assigned_class: nextClass }).eq('id', target.id);
+            if (error) { showToast('승인 실패: ' + error.message); return; }
+          }
+          target.status = 'approved';
+          target.role = nextRole;
+          target.title = getRoleTitle(nextRole);
+          target.assignedClass = nextClass;
+          saveState();
+          renderMasterHomeView();
+          showToast(`[${target.dept || ''}] ${target.name}님을 ${target.title} 권한으로 승인했습니다.`);
+        });
+      });
+
+      pendEl.querySelectorAll('.mh-reject-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const rmId = btn.dataset.accId;
+          if (!confirm('이 가입 신청을 거절(삭제)하시겠습니까?')) return;
+          if (isSupabaseEnv() && isUuid(rmId)) {
+            const { error } = await supabase.from('profiles').delete().eq('id', rmId);
+            if (error) { showToast('거절 실패: ' + error.message); return; }
+          }
+          state.accounts = state.accounts.filter(a => a.id !== rmId);
+          saveState();
+          renderMasterHomeView();
+          showToast('가입 신청을 거절(삭제)했습니다.');
+        });
+      });
+    }
+  }
+  if (window.lucide) lucide.createIcons();
+}
+
 function normalizeClassName(cls) {
   const raw = String(cls || '').trim().replace(/\s+/g, '');
   const m = raw.match(/(\d+)(?:학년|-|\.)(\d+)반?$/);
@@ -746,6 +1016,13 @@ function loginAs(account) {
   state.selectedRecipientIds = [];
   state.activeTab = 'attendance';
 
+  if (account.role === 'admin') {
+    openMasterHome();
+    showToast(`${account.name}(${account.title})님 환영합니다.`);
+    return;
+  }
+  const mhView = document.getElementById('master-home-view');
+  if (mhView) mhView.classList.add('hidden');
   document.getElementById('login-screen').classList.add('hidden');
   document.getElementById('app-shell').classList.remove('hidden');
 
@@ -760,6 +1037,8 @@ async function logout() {
   try { localStorage.removeItem(SESSION_KEY); } catch (err) {}
   state.currentUser = null;
   state.selectedRecipientIds = [];
+  const mhView = document.getElementById('master-home-view');
+  if (mhView) mhView.classList.add('hidden');
   document.getElementById('app-shell').classList.add('hidden');
   document.getElementById('login-screen').classList.remove('hidden');
   renderLoginScreen();
@@ -2985,7 +3264,109 @@ function closeMasterModal() {
   m.classList.remove('flex');
 }
 
-document.getElementById('open-master-btn').addEventListener('click', openMasterModal);
+document.getElementById('open-master-btn').addEventListener('click', openMasterHome);
+
+const mhRefreshBtn = document.getElementById('mh-refresh-btn');
+if (mhRefreshBtn) {
+  mhRefreshBtn.addEventListener('click', async () => {
+    await sbLoadMasterOverview();
+    renderMasterHomeView();
+    showToast('전체 부서 최신 현황을 새로고침했습니다.');
+  });
+}
+const mhLogoutBtn = document.getElementById('mh-logout-btn');
+if (mhLogoutBtn) mhLogoutBtn.addEventListener('click', logout);
+const mhPwBtn = document.getElementById('mh-pw-btn');
+if (mhPwBtn) {
+  mhPwBtn.addEventListener('click', () => {
+    const btn = document.getElementById('open-my-pw-btn');
+    if (btn) btn.click();
+  });
+}
+const mhAddDeptForm = document.getElementById('mh-add-dept-form');
+if (mhAddDeptForm) {
+  mhAddDeptForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!isSystemAdmin()) return;
+    const input = document.getElementById('mh-new-dept-input');
+    const newDept = input.value.trim();
+    if (!newDept) return;
+    if (state.departments.includes(newDept)) {
+      showToast(`이미 '${newDept}' 부서가 개설되어 있습니다.`);
+      return;
+    }
+    if (isSupabaseEnv()) {
+      const { data, error } = await supabase.from('departments').insert({ name: newDept }).select().single();
+      if (error || !data) {
+        showToast('부서 개설 실패: ' + (error ? error.message : ''));
+        return;
+      }
+      state.deptIdMap[newDept] = data.id;
+    }
+    state.departments.push(newDept);
+    state.deptData[newDept] = createEmptyDeptBucket();
+    masterOverview.byDept[newDept] = { students: 0, present: 0, offering: 0 };
+    input.value = '';
+    saveState();
+    renderMasterHomeView();
+    showToast(`'${newDept}' 부서가 개설되었습니다.`);
+  });
+}
+const mhIssueDirForm = document.getElementById('mh-issue-director-form');
+if (mhIssueDirForm) {
+  mhIssueDirForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!isSystemAdmin()) return;
+    const dept = document.getElementById('mh-dir-dept').value;
+    const name = document.getElementById('mh-dir-name').value.trim();
+    const loginId = document.getElementById('mh-dir-id').value.trim();
+    const pin = document.getElementById('mh-dir-pin').value.trim();
+    if (!dept || !name || !loginId || !pin) return;
+    if (state.accounts.some(a => String(a.loginId || '').toLowerCase() === loginId.toLowerCase())) {
+      showToast('이미 사용 중인 아이디입니다.');
+      return;
+    }
+    if (isSupabaseEnv()) {
+      const deptId = state.deptIdMap[dept];
+      const email = toAuthEmail(loginId);
+      const tempClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+      const { data, error } = await tempClient.auth.signUp({ email, password: pin });
+      if (error || !data.user) {
+        showToast('계정 발급 실패: ' + (error ? error.message : ''));
+        return;
+      }
+      const { error: pErr } = await supabase.from('profiles').insert({
+        id: data.user.id, email, login_id: loginId, name, role: 'director',
+        dept_id: deptId, assigned_class: '전체', phone: '', status: 'approved'
+      });
+      if (pErr) { showToast('프로필 저장 실패: ' + pErr.message); return; }
+      state.accounts.push({
+        id: data.user.id, loginId, email, name, role: 'director',
+        title: '부장 · 교역자', dept, deptId, assignedClass: '전체', phone: '', pin: '******', status: 'approved'
+      });
+    } else {
+      state.accounts.push({
+        id: 'u_' + Date.now(), loginId, name, role: 'director',
+        title: '부장 · 교역자', dept, assignedClass: '전체', phone: '', pin, status: 'approved'
+      });
+    }
+    lastMhIssuedDirectorText = `[주일온 · ${dept} 부장·교역자 계정 안내]\n성함: ${name}\n아이디: ${loginId}\n초기 비밀번호: ${pin}\n* 로그인 후 상단 [비번변경]에서 비밀번호를 변경해 주세요.`;
+    document.getElementById('mh-dir-result').textContent = `발급 완료: [${dept}] ${name} (${loginId})`;
+    document.getElementById('mh-copy-dir-btn').classList.remove('hidden');
+    document.getElementById('mh-dir-name').value = '';
+    document.getElementById('mh-dir-id').value = '';
+    document.getElementById('mh-dir-pin').value = '';
+    saveState();
+    renderMasterHomeView();
+    showToast(`[${dept}] ${name} 부장·교역자 계정이 발급되었습니다.`);
+  });
+}
+const mhCopyDirBtn = document.getElementById('mh-copy-dir-btn');
+if (mhCopyDirBtn) {
+  mhCopyDirBtn.addEventListener('click', () => {
+    if (lastMhIssuedDirectorText) copyText(lastMhIssuedDirectorText);
+  });
+}
 document.getElementById('close-master-modal').addEventListener('click', closeMasterModal);
 document.getElementById('done-master-modal').addEventListener('click', closeMasterModal);
 document.getElementById('master-add-dept-form').addEventListener('submit', e => {
