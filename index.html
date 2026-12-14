@@ -1406,13 +1406,26 @@
                 <span id="roster-total-badge" class="px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-700">0명</span>
               </div>
               <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="roster-reset-filters-btn" class="hidden px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition whitespace-nowrap">전체 보기</button>
+                <div id="roster-grade-filter-wrap" class="flex items-center gap-1.5">
+                  <label for="roster-grade-filter" class="text-xs font-semibold text-slate-600 whitespace-nowrap">학년별</label>
+                  <select id="roster-grade-filter" class="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+                </div>
                 <div id="roster-class-filter-wrap" class="flex items-center gap-1.5">
                   <label for="roster-class-filter" class="text-xs font-semibold text-slate-600 whitespace-nowrap">반별</label>
                   <select id="roster-class-filter" class="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
                 </div>
                 <div class="flex items-center gap-1.5">
+                  <label for="roster-gender-filter" class="text-xs font-semibold text-slate-600 whitespace-nowrap">성별</label>
+                  <select id="roster-gender-filter" class="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+                </div>
+                <div class="flex items-center gap-1.5">
                   <label for="roster-school-filter" class="text-xs font-semibold text-slate-600 whitespace-nowrap">학교별</label>
                   <select id="roster-school-filter" class="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" id="delete-selected-students-btn" disabled class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 disabled:opacity-40 disabled:cursor-not-allowed text-rose-700 border border-rose-200 text-xs font-bold transition whitespace-nowrap">선택 삭제 (0)</button>
+                  <button type="button" id="delete-all-students-btn" class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 text-xs font-bold transition whitespace-nowrap">전체 삭제</button>
                 </div>
               </div>
             </div>
@@ -1422,7 +1435,9 @@
             <table class="w-full text-left border-collapse">
               <thead>
                 <tr class="border-b border-slate-200 text-xs font-semibold text-slate-500 bg-slate-50/50">
+                  <th class="py-3 pl-4 pr-2 w-10"><input type="checkbox" id="roster-select-all-chk" class="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer" title="현재 목록 전체 선택" /></th>
                   <th class="py-3 px-4">이름</th>
+                  <th class="py-3 px-4 text-center">성별</th>
                   <th class="py-3 px-4">반</th>
                   <th class="py-3 px-4">학교</th>
                   <th class="py-3 px-4">생일</th>
