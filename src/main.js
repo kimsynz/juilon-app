@@ -114,11 +114,22 @@ let state = {
 let trendChartInstance = null;
 
 function isAdmin() {
-  return state.currentUser && (state.currentUser.role === 'admin' || state.currentUser.role === 'officer');
+  return state.currentUser && (state.currentUser.role === 'admin' || state.currentUser.role === 'director' || state.currentUser.role === 'officer');
+}
+
+function canApproveAccounts() {
+  return state.currentUser && (state.currentUser.role === 'admin' || state.currentUser.role === 'director');
 }
 
 function isSystemAdmin() {
   return state.currentUser && state.currentUser.role === 'admin';
+}
+
+function getRoleTitle(role) {
+  if (role === 'admin') return '마스터';
+  if (role === 'director') return '부장 · 교역자';
+  if (role === 'officer') return '임원 (총무·서기)';
+  return '일반 선생님';
 }
 
 function isGasEnv() {
@@ -281,7 +292,7 @@ async function sbLoadDepartmentData(deptId) {
       email: p.email,
       name: p.name,
       role: p.role,
-      title: p.role === 'admin' ? '마스터' : (p.role === 'officer' ? '임원 · 교역자' : '일반 선생님'),
+      title: getRoleTitle(p.role),
       dept: p.role === 'admin' ? '전체' : (revDept[p.dept_id] || state.deptName),
       deptId: p.dept_id,
       assignedClass: p.assigned_class || '미배정',
@@ -290,6 +301,7 @@ async function sbLoadDepartmentData(deptId) {
       pin: '******'
     }));
   }
+  snapshotCurrentDept();
   setSyncLabel('클라우드 동기화됨');
 }
 
@@ -722,7 +734,7 @@ async function refreshSignupClassList() {
 function loginAs(account) {
   state.currentUser = account;
   if (account.role !== 'admin' && account.dept && account.dept !== '전체') {
-    switchActiveDepartment(account.dept);
+    if (state.deptName !== account.dept) switchActiveDepartment(account.dept);
   } else if (!state.departments.includes(state.deptName)) {
     switchActiveDepartment(state.departments[0] || state.deptName);
   }
@@ -1322,17 +1334,26 @@ function renderOfficerDashboard() {
   pendingBadge.classList.toggle('hidden', pendingCount === 0);
   pendingBadge.textContent = `승인 대기 ${pendingCount}명`;
 
+  const canApprove = canApproveAccounts();
+  const addAccBtn = document.getElementById('open-add-account-btn');
+  if (addAccBtn) addAccBtn.classList.toggle('hidden', !canApprove);
+
   const sortedAccounts = [...scopedAccounts].sort((a, b) => (a.status === 'pending' ? -1 : 1) - (b.status === 'pending' ? -1 : 1));
   const accBody = document.getElementById('accounts-table-body');
   accBody.innerHTML = sortedAccounts.map(acc => {
     const isSelf = state.currentUser && acc.id === state.currentUser.id;
     const isPending = acc.status === 'pending';
+    const roleBadgeCls = acc.role === 'admin'
+      ? 'bg-slate-900 text-white'
+      : (acc.role === 'director'
+        ? 'bg-indigo-600 text-white'
+        : (acc.role === 'officer' ? 'bg-amber-100 text-amber-800' : 'bg-indigo-50 text-indigo-700'));
     return `
       <tr class="hover:bg-slate-50/70 ${isPending ? 'bg-amber-50/60' : ''}">
         <td class="py-2.5 px-3.5 font-bold text-slate-900">${escapeHtml(acc.name)} ${acc.loginId ? `<span class="text-xs font-normal text-slate-400">(${escapeHtml(acc.loginId)})</span>` : ''} ${isSelf ? '<span class="ml-1 text-[11px] text-indigo-600">(현재 로그인)</span>' : ''}</td>
         <td class="py-2.5 px-3.5">
-          <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${acc.role === 'admin' ? 'bg-indigo-600 text-white' : (acc.role === 'officer' ? 'bg-amber-100 text-amber-800' : 'bg-indigo-50 text-indigo-700')}">
-            ${escapeHtml(acc.title || (acc.role === 'admin' ? '관리자' : (acc.role === 'officer' ? '임원 · 교역자' : '일반 선생님')))}
+          <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${roleBadgeCls}">
+            ${escapeHtml(getRoleTitle(acc.role))}
           </span>
         </td>
         <td class="py-2.5 px-3.5 text-slate-700">${escapeHtml(acc.role !== 'teacher' ? (acc.assignedClass && acc.assignedClass !== '전체' ? acc.assignedClass + ' + 전체 열람' : '전체 반 열람') : acc.assignedClass + ' 전용')}</td>
@@ -1343,24 +1364,34 @@ function renderOfficerDashboard() {
             : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700">승인됨</span>'}
         </td>
         <td class="py-2.5 px-3.5 text-right whitespace-nowrap">
-          ${isPending ? `<button type="button" data-acc-id="${acc.id}" data-approve-role="teacher" class="approve-acc-btn px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold mr-1">일반 승인</button><button type="button" data-acc-id="${acc.id}" data-approve-role="officer" class="approve-acc-btn px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold mr-2">임원·교역자 승인</button>` : ''}
-          <button type="button" data-acc-id="${acc.id}" class="edit-acc-btn text-xs font-semibold text-indigo-600 hover:text-indigo-800 mr-2">수정</button>
-          ${isSelf ? '' : `<button type="button" data-acc-id="${acc.id}" class="delete-acc-btn text-xs font-semibold text-rose-600 hover:text-rose-800">${isPending ? '거절' : '삭제'}</button>`}
+          ${canApprove ? `
+            ${isPending ? `<button type="button" data-acc-id="${acc.id}" data-approve-role="teacher" class="approve-acc-btn px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold mr-1">일반 승인</button><button type="button" data-acc-id="${acc.id}" data-approve-role="officer" class="approve-acc-btn px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold mr-1">임원 승인</button><button type="button" data-acc-id="${acc.id}" data-approve-role="director" class="approve-acc-btn px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold mr-2">부장·교역자</button>` : ''}
+            <button type="button" data-acc-id="${acc.id}" class="edit-acc-btn text-xs font-semibold text-indigo-600 hover:text-indigo-800 mr-2">수정</button>
+            ${isSelf ? '' : `<button type="button" data-acc-id="${acc.id}" class="delete-acc-btn text-xs font-semibold text-rose-600 hover:text-rose-800">${isPending ? '거절' : '삭제'}</button>`}
+          ` : '<span class="text-xs text-slate-400">열람 전용</span>'}
         </td>
       </tr>
     `;
   }).join('');
 
   accBody.querySelectorAll('.approve-acc-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
+      if (!canApproveAccounts()) return;
       const target = state.accounts.find(a => a.id === btn.dataset.accId);
       if (target) {
         const nextRole = btn.dataset.approveRole || 'teacher';
+        const nextClass = (nextRole !== 'teacher' && target.assignedClass === '미배정') ? '전체' : target.assignedClass;
+        if (isSupabaseEnv() && isUuid(target.id)) {
+          const { error } = await supabase.from('profiles').update({ status: 'approved', role: nextRole, assigned_class: nextClass }).eq('id', target.id);
+          if (error) {
+            showToast('승인 처리 실패: ' + error.message);
+            return;
+          }
+        }
         target.status = 'approved';
         target.role = nextRole;
-        target.title = nextRole === 'officer' ? '임원 · 교역자' : '일반 선생님';
-        if (nextRole === 'officer' && target.assignedClass === '미배정') target.assignedClass = '전체';
-        if (isSupabaseEnv() && isUuid(target.id)) supabase.from('profiles').update({ status: 'approved', role: nextRole, assigned_class: target.assignedClass }).eq('id', target.id).then(() => {});
+        target.title = getRoleTitle(nextRole);
+        target.assignedClass = nextClass;
         saveState();
         renderOfficerDashboard();
         showToast(`${target.name}님을 [${target.title}] 권한으로 승인했습니다.`);
@@ -2556,7 +2587,7 @@ document.getElementById('login-form').addEventListener('submit', async e => {
       email: prof.email,
       name: prof.name,
       role: prof.role,
-      title: prof.role === 'admin' ? '마스터' : (prof.role === 'officer' ? '임원 · 교역자' : '일반 선생님'),
+      title: getRoleTitle(prof.role),
       dept: prof.role === 'admin' ? '전체' : (revDept[prof.dept_id] || state.deptName),
       deptId: prof.dept_id,
       assignedClass: prof.assigned_class || '미배정',
@@ -2799,7 +2830,7 @@ function renderMasterConsole() {
   listEl.innerHTML = depts.map(d => {
     const b = state.deptData[d] || {};
     const stCount = Array.isArray(b.students) ? b.students.length : 0;
-    const offCount = state.accounts.filter(a => a.role === 'officer' && a.status !== 'pending' && (a.dept || state.deptName) === d).length;
+    const offCount = state.accounts.filter(a => (a.role === 'director' || a.role === 'officer') && a.status !== 'pending' && (a.dept || state.deptName) === d).length;
     const pendCount = state.accounts.filter(a => a.status === 'pending' && (a.dept || state.deptName) === d).length;
     const isCurrent = d === state.deptName;
     return `
@@ -2899,7 +2930,8 @@ function renderMasterConsole() {
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <button type="button" data-acc-id="${acc.id}" data-approve-role="teacher" class="master-approve-btn px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">일반 승인</button>
-          <button type="button" data-acc-id="${acc.id}" data-approve-role="officer" class="master-approve-btn px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">임원·교역자 승인</button>
+          <button type="button" data-acc-id="${acc.id}" data-approve-role="officer" class="master-approve-btn px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">임원 승인</button>
+          <button type="button" data-acc-id="${acc.id}" data-approve-role="director" class="master-approve-btn px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">부장·교역자</button>
           <button type="button" data-acc-id="${acc.id}" class="master-reject-btn px-2 py-1 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold">거절</button>
         </div>
       </div>
@@ -2912,8 +2944,8 @@ function renderMasterConsole() {
         const nextRole = btn.dataset.approveRole || 'teacher';
         target.status = 'approved';
         target.role = nextRole;
-        target.title = nextRole === 'officer' ? '임원 · 교역자' : '일반 선생님';
-        if (nextRole === 'officer' && target.assignedClass === '미배정') target.assignedClass = '전체';
+        target.title = getRoleTitle(nextRole);
+        if (nextRole !== 'teacher' && target.assignedClass === '미배정') target.assignedClass = '전체';
         if (isSupabaseEnv() && isUuid(target.id)) supabase.from('profiles').update({ status: 'approved', role: nextRole, assigned_class: target.assignedClass }).eq('id', target.id).then(() => {});
         saveState();
         applyRolePermissionsUI();
@@ -3024,7 +3056,7 @@ document.getElementById('master-issue-director-form').addEventListener('submit',
         email,
         login_id: loginId,
         name,
-        role: 'officer',
+        role: 'director',
         dept_id: deptId,
         assigned_class: '전체',
         phone: '',
@@ -3035,8 +3067,8 @@ document.getElementById('master-issue-director-form').addEventListener('submit',
         return;
       }
       state.accounts.push({
-        id: data.user.id, loginId, email, name, role: 'officer',
-        title: '임원 · 교역자', dept, deptId, assignedClass: '전체', phone: '', pin: '******', status: 'approved'
+        id: data.user.id, loginId, email, name, role: 'director',
+        title: '부장 · 교역자', dept, deptId, assignedClass: '전체', phone: '', pin: '******', status: 'approved'
       });
       lastIssuedDirectorText = `[주일온 · ${dept} 부서 관리자 계정 안내]\n성함: ${name}\n아이디: ${loginId}\n초기 비밀번호: ${pin}\n* 로그인 후 상단 [비번변경]에서 비밀번호를 꼭 변경해 주세요.`;
       document.getElementById('master-dir-result').textContent = `발급 완료: [${dept}] ${name} (${loginId})`;
@@ -3094,7 +3126,7 @@ function openAccountModal(accountId = null) {
     editIdEl.value = acc.id;
     document.getElementById('acc-name').value = acc.name || '';
     document.getElementById('acc-login-id').value = acc.loginId || '';
-    const roleVal = acc.role === 'admin' ? 'admin|마스터' : (acc.role === 'officer' ? 'officer|부서 관리자(부장·임원·교역자)' : 'teacher|일반 선생님');
+    const roleVal = acc.role === 'admin' ? 'admin|마스터' : (acc.role === 'director' ? 'director|부장 · 교역자' : (acc.role === 'officer' ? 'officer|임원 (총무·서기)' : 'teacher|일반 선생님'));
     document.getElementById('acc-role').value = roleVal;
     document.getElementById('acc-class').value = acc.assignedClass === '전체' ? '' : (acc.assignedClass || '');
     document.getElementById('acc-phone').value = acc.phone || '';
@@ -3552,7 +3584,7 @@ document.querySelectorAll('.off-cat-input').forEach(inp => {
   inp.addEventListener('input', updateOfferingLiveTotal);
 });
 
-document.getElementById('offering-form').addEventListener('submit', e => {
+document.getElementById('offering-form').addEventListener('submit', async e => {
   e.preventDefault();
   if (!isAdmin()) return;
   const sunday = Math.max(0, Number(document.getElementById('off-sunday').value || 0));
@@ -3564,9 +3596,8 @@ document.getElementById('offering-form').addEventListener('submit', e => {
   const pastorConfirmed = document.getElementById('off-pastor-check').checked;
   const directorConfirmed = document.getElementById('off-director-check').checked;
   const note = document.getElementById('off-note').value.trim();
-  state.offerings[state.selectedDate] = { sunday, thanksgiving, tithe, other, amount, handler, pastorConfirmed, directorConfirmed, note };
   if (isSupabaseEnv() && state.currentDeptId) {
-    supabase.from('offerings').upsert({
+    const { error } = await supabase.from('offerings').upsert({
       dept_id: state.currentDeptId,
       service_date: state.selectedDate,
       sunday_amount: sunday,
@@ -3578,8 +3609,14 @@ document.getElementById('offering-form').addEventListener('submit', e => {
       director_confirmed: directorConfirmed,
       note,
       updated_at: new Date().toISOString()
-    }, { onConflict: 'dept_id,service_date' }).then(() => {});
+    }, { onConflict: 'dept_id,service_date' });
+    if (error) {
+      showToast('헌금 클라우드 저장 실패: ' + error.message);
+      return;
+    }
   }
+  state.offerings[state.selectedDate] = { sunday, thanksgiving, tithe, other, amount, handler, pastorConfirmed, directorConfirmed, note };
+  snapshotCurrentDept();
   saveState();
   renderOfferingsPanel();
   renderHeroAttendanceBanner();
@@ -4346,7 +4383,7 @@ async function bootApp() {
         Object.entries(state.deptIdMap).forEach(([k, v]) => { revDept[v] = k; });
         const account = {
           id: prof.id, loginId: prof.login_id, email: prof.email, name: prof.name, role: prof.role,
-          title: prof.role === 'admin' ? '마스터' : (prof.role === 'officer' ? '임원 · 교역자' : '일반 선생님'),
+          title: getRoleTitle(prof.role),
           dept: prof.role === 'admin' ? '전체' : (revDept[prof.dept_id] || state.deptName),
           deptId: prof.dept_id, assignedClass: prof.assigned_class || '미배정',
           phone: prof.phone || '', status: prof.status, pin: '******'
@@ -4367,3 +4404,4 @@ async function bootApp() {
   syncFromSheet(false);
 }
 bootApp();
+  
