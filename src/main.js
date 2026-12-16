@@ -341,13 +341,15 @@ async function sbLoadMasterOverview() {
     return;
   }
   await sbLoadBootInfo();
-  const [stuRes, attRes, offRes, profRes, deptRes] = await Promise.all([
+  const [stuRes, attRes, offRes, profRes, deptRes, appSetRes] = await Promise.all([
     supabase.from('students').select('id, dept_id'),
     supabase.from('attendance_records').select('dept_id, student_id, status').eq('service_date', latestDate),
     supabase.from('offerings').select('dept_id, sunday_amount, thanksgiving_amount, tithe_amount, other_amount').eq('service_date', latestDate),
     supabase.from('profiles').select('*').order('created_at', { ascending: true }),
-    supabase.from('departments').select('id, name, director_invite_code')
+    supabase.from('departments').select('id, name, director_invite_code'),
+    supabase.from('app_settings').select('director_invite_code').eq('id', 1).maybeSingle()
   ]);
+  masterOverview.globalInviteCode = (appSetRes && appSetRes.data && appSetRes.data.director_invite_code) || '';
   masterOverview.inviteCodes = {};
   if (Array.isArray(deptRes.data)) {
     deptRes.data.forEach(dr => {
@@ -460,8 +462,14 @@ function renderMasterHomeView() {
     if (prev && depts.includes(prev)) dirSel.value = prev;
   }
 
+  const globalCodeEl = document.getElementById('mh-global-invite-code');
+  if (globalCodeEl) globalCodeEl.textContent = masterOverview.globalInviteCode || 'SQL실행필요';
+
   const listEl = document.getElementById('mh-dept-list');
   if (listEl) {
+    if (depts.length === 0) {
+      listEl.innerHTML = '<div class="sm:col-span-2 p-6 rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 text-center text-xs text-slate-500">아직 개설된 부서가 없습니다. 위 <strong>공통 초대 코드</strong>를 부장님께 전달하시면 부장님이 직접 부서를 개설하고 입장할 수 있습니다.</div>';
+    } else {
     listEl.innerHTML = depts.map(d => {
       const info = masterOverview.byDept[d] || { students: 0, present: 0, offering: 0 };
       const rate = info.students > 0 ? Math.round((info.present / info.students) * 100) : 0;
@@ -500,9 +508,7 @@ function renderMasterHomeView() {
           </div>
           <div class="flex items-center justify-between gap-2 pt-1">
             <div>
-              ${depts.length > 1
-                ? `<button type="button" data-delete-dept="${escapeHtml(d)}" class="mh-delete-dept-btn px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 text-xs font-semibold transition">부서 삭제</button>`
-                : ''}
+              <button type="button" data-delete-dept="${escapeHtml(d)}" class="mh-delete-dept-btn px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 text-xs font-semibold transition">부서 삭제</button>
             </div>
             <button type="button" data-enter-dept="${escapeHtml(d)}" class="mh-enter-dept-btn px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-xs font-bold transition shadow-sm">이 부서로 입장 →</button>
           </div>
@@ -546,7 +552,7 @@ function renderMasterHomeView() {
     listEl.querySelectorAll('.mh-delete-dept-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
         const targetDept = btn.dataset.deleteDept;
-        if (!targetDept || state.departments.length <= 1) return;
+        if (!targetDept) return;
         if (!confirm(`정말 '${targetDept}' 부서를 삭제하시겠습니까?\n해당 부서의 학생 명단·출결·헌금·주보 데이터가 모두 삭제됩니다.`)) return;
         const targetDeptId = state.deptIdMap ? state.deptIdMap[targetDept] : null;
         if (isSupabaseEnv() && targetDeptId) {
@@ -563,6 +569,7 @@ function renderMasterHomeView() {
         showToast(`'${targetDept}' 부서가 삭제되었습니다.`);
       });
     });
+    }
   }
 
   const pendCountEl = document.getElementById('mh-pending-count');
@@ -1031,8 +1038,13 @@ function renderLoginScreen() {
   if (suDept) {
     const depts = state.departments && state.departments.length > 0 ? state.departments : [];
     suDept.innerHTML = '<option value="" disabled selected>소속 부서를 선택해 주세요</option>' +
-      depts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+      depts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('') +
+      '<option value="__NEW_DEPT__">+ 새 부서 직접 개설 (부장·교역자 초대 코드 필요)</option>';
     suDept.value = '';
+    const newWrap = document.getElementById('su-new-dept-wrap');
+    const newInput = document.getElementById('su-new-dept-name');
+    if (newWrap) newWrap.classList.add('hidden');
+    if (newInput) { newInput.required = false; newInput.value = ''; }
   }
   refreshSignupClassList();
   document.getElementById('login-id-input').value = '';
@@ -3454,6 +3466,35 @@ if (mhPwBtn) {
     if (btn) btn.click();
   });
 }
+const mhCopyGlobalInviteBtn = document.getElementById('mh-copy-global-invite-btn');
+if (mhCopyGlobalInviteBtn) {
+  mhCopyGlobalInviteBtn.addEventListener('click', async () => {
+    const code = masterOverview.globalInviteCode || '';
+    if (!code) { showToast('초대 코드가 없습니다. [코드 재발급] 버튼을 눌러 주세요.'); return; }
+    const appUrl = window.location.origin;
+    const msg = `[주일온 부장·교역자 부서 개설 초대 안내]\n\n1. 접속 주소: ${appUrl}\n2. 하단 [처음 오셨나요? 회원가입 신청] 클릭\n3. 소속 부서에서 [+ 새 부서 직접 개설] 선택 후 담당 부서명 입력 (예: 중등1부, 고등2부)\n4. 담당 반: 전체\n5. 부장·교역자 초대 코드: ${code}\n\n※ 위 초대 코드를 입력하고 가입하시면 부서가 자동 개설되며, 별도 승인 대기 없이 즉시 부서 마스터로 입장해 소속 선생님·임원을 직접 승인하실 수 있습니다.`;
+    try {
+      await navigator.clipboard.writeText(msg);
+      showToast('부장·교역자 부서 개설 초대 안내문이 복사되었습니다.');
+    } catch (_) {
+      prompt('아래 안내문을 복사해 전달하세요:', msg);
+    }
+  });
+}
+const mhRotateGlobalInviteBtn = document.getElementById('mh-rotate-global-invite-btn');
+if (mhRotateGlobalInviteBtn) {
+  mhRotateGlobalInviteBtn.addEventListener('click', async () => {
+    if (!isSystemAdmin()) return;
+    if (!confirm('공통 부장·교역자 초대 코드를 새로 발급하시겠습니까?\n기존 코드는 더 이상 사용할 수 없습니다.')) return;
+    if (isSupabaseEnv()) {
+      const { data: newCode, error } = await supabase.rpc('rotate_global_director_invite');
+      if (error) { showToast('코드 재발급 실패: ' + error.message); return; }
+      masterOverview.globalInviteCode = newCode;
+      renderMasterHomeView();
+      showToast(`새 공통 초대 코드(${newCode})가 발급되었습니다.`);
+    }
+  });
+}
 const mhAddDeptForm = document.getElementById('mh-add-dept-form');
 if (mhAddDeptForm) {
   mhAddDeptForm.addEventListener('submit', async e => {
@@ -4628,7 +4669,18 @@ document.getElementById('form-class').addEventListener('input', e => {
   }
 });
 
-document.getElementById('su-dept').addEventListener('change', refreshSignupClassList);
+document.getElementById('su-dept').addEventListener('change', () => {
+  const val = document.getElementById('su-dept').value;
+  const newWrap = document.getElementById('su-new-dept-wrap');
+  const newInput = document.getElementById('su-new-dept-name');
+  const isNew = val === '__NEW_DEPT__';
+  if (newWrap) newWrap.classList.toggle('hidden', !isNew);
+  if (newInput) {
+    newInput.required = isNew;
+    if (isNew) newInput.focus();
+  }
+  refreshSignupClassList();
+});
 
 document.getElementById('signup-form').addEventListener('submit', async e => {
   e.preventDefault();
@@ -4646,21 +4698,35 @@ document.getElementById('signup-form').addEventListener('submit', async e => {
     return;
   }
 
+  const isNewDept = chosenDept === '__NEW_DEPT__';
+  const newDeptName = (document.getElementById('su-new-dept-name') ? document.getElementById('su-new-dept-name').value : '').trim();
+  const targetDeptName = isNewDept ? newDeptName : chosenDept;
+
+  if (isNewDept && !newDeptName) {
+    errEl.textContent = '개설할 부서명을 입력해 주세요. (예: 중등1부, 고등2부)';
+    errEl.classList.remove('hidden');
+    return;
+  }
+  if (isNewDept && !inviteCode) {
+    errEl.textContent = '새 부서 개설은 마스터에게 받은 부장·교역자 초대 코드를 입력해야 합니다.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+
   if (isSupabaseEnv()) {
     const email = toAuthEmail(loginId);
-    const deptId = state.deptIdMap[chosenDept];
-    if (!deptId) {
+    const deptId = isNewDept ? null : state.deptIdMap[chosenDept];
+    if (!isNewDept && !deptId) {
       errEl.textContent = '선택한 부서 정보를 찾을 수 없습니다.';
       errEl.classList.remove('hidden');
       return;
     }
     if (inviteCode) {
-      const { data: codeOk, error: verifyErr } = await supabase.rpc('verify_director_invite_code', {
-        target_dept_id: deptId,
+      const { data: codeOk, error: verifyErr } = await supabase.rpc('verify_global_director_invite', {
         code_input: inviteCode
       });
       if (verifyErr || !codeOk) {
-        errEl.textContent = '초대 코드가 일치하지 않습니다. 소속 부서와 6자리 코드를 다시 확인해 주세요.';
+        errEl.textContent = '초대 코드가 일치하지 않습니다. 마스터에게 받은 6자리 코드를 다시 확인해 주세요.';
         errEl.classList.remove('hidden');
         return;
       }
@@ -4689,16 +4755,20 @@ document.getElementById('signup-form').addEventListener('submit', async e => {
       return;
     }
     if (inviteCode) {
-      const { error: claimErr } = await supabase.rpc('claim_director_invite', {
-        target_dept_id: deptId,
-        code_input: inviteCode
+      const { data: claimRes, error: claimErr } = await supabase.rpc('claim_director_and_dept', {
+        code_input: inviteCode,
+        dept_name_input: targetDeptName
       });
       if (!claimErr) {
         errEl.classList.add('hidden');
         document.getElementById('signup-form').reset();
+        await sbLoadBootInfo();
         const myProf = await sbFetchMyProfile(data.user.id);
-        if (myProf) {
-          await sbLoadDepartmentData(myProf.dept_id, chosenDept);
+        const finalDeptId = (claimRes && claimRes.dept_id) || (myProf && myProf.dept_id);
+        if (myProf && finalDeptId) {
+          if (!state.departments.includes(targetDeptName)) state.departments.push(targetDeptName);
+          state.deptIdMap[targetDeptName] = finalDeptId;
+          await sbLoadDepartmentData(finalDeptId, targetDeptName);
           loginAs({
             id: myProf.id,
             loginId: myProf.login_id,
@@ -4706,18 +4776,20 @@ document.getElementById('signup-form').addEventListener('submit', async e => {
             name: myProf.name,
             role: myProf.role,
             title: getRoleTitle(myProf.role),
-            dept: chosenDept,
-            deptId: myProf.dept_id,
+            dept: targetDeptName,
+            deptId: finalDeptId,
             assignedClass: myProf.assigned_class || '전체',
             phone: myProf.phone || '',
             status: myProf.status
           });
-          showToast(`${chosenDept} 부장·교역자(부서 마스터)로 자동 승인되어 입장했습니다!`);
+          showToast(isNewDept
+            ? `'${targetDeptName}' 부서가 개설되었으며 부서 마스터로 입장했습니다!`
+            : `${targetDeptName} 부장·교역자(부서 마스터)로 자동 승인되어 입장했습니다!`);
           return;
         }
         await supabase.auth.signOut();
         setAuthModeTab('login');
-        showToast(`${chosenDept} 부장·교역자로 자동 승인되었습니다. 지금 바로 로그인하세요!`);
+        showToast(`${targetDeptName} 부장·교역자로 자동 승인되었습니다. 지금 바로 로그인하세요!`);
         return;
       }
     }
