@@ -161,16 +161,19 @@ async function sbLoadBootInfo() {
   if (error || !data) return;
   state.hasRemoteAccounts = !!data.has_accounts;
   const depts = Array.isArray(data.departments) ? data.departments : [];
+  state.departments = depts.map(d => d.name);
+  state.deptIdMap = {};
+  depts.forEach(d => { state.deptIdMap[d.name] = d.id; });
   if (depts.length > 0) {
-    state.departments = depts.map(d => d.name);
-    state.deptIdMap = {};
-    depts.forEach(d => { state.deptIdMap[d.name] = d.id; });
     if (!state.deptIdMap[state.deptName]) {
       state.deptName = depts[0].name;
       state.currentDeptId = depts[0].id;
     } else {
       state.currentDeptId = state.deptIdMap[state.deptName];
     }
+  } else {
+    state.deptName = '';
+    state.currentDeptId = null;
   }
 }
 
@@ -421,7 +424,7 @@ async function enterDepartmentFromMaster(targetDept) {
 let lastMhIssuedDirectorText = '';
 function renderMasterHomeView() {
   if (!isSystemAdmin()) return;
-  const depts = state.departments && state.departments.length > 0 ? state.departments : [state.deptName || '중등1부'];
+  const depts = Array.isArray(state.departments) ? state.departments : [];
   const latestDate = masterOverview.latestDate || getLatestSundayISO();
   const subEl = document.getElementById('mh-date-subtitle');
   if (subEl) subEl.textContent = `최근 주일(${latestDate}) 기준 · 전체 부서 통합 현황`;
@@ -563,7 +566,10 @@ function renderMasterHomeView() {
         delete state.deptData[targetDept];
         if (state.deptIdMap) delete state.deptIdMap[targetDept];
         delete masterOverview.byDept[targetDept];
-        if (state.deptName === targetDept && state.departments.length > 0) state.deptName = state.departments[0];
+        if (state.deptName === targetDept) {
+          state.deptName = state.departments.length > 0 ? state.departments[0] : '';
+          state.currentDeptId = (state.deptName && state.deptIdMap) ? (state.deptIdMap[state.deptName] || null) : null;
+        }
         saveState();
         renderMasterHomeView();
         showToast(`'${targetDept}' 부서가 삭제되었습니다.`);
@@ -3280,7 +3286,7 @@ document.getElementById('save-dept-name-btn').addEventListener('click', () => {
 function renderMasterConsole() {
   if (!isSystemAdmin()) return;
   snapshotCurrentDept();
-  const depts = state.departments && state.departments.length > 0 ? state.departments : [state.deptName || '중등1부'];
+  const depts = Array.isArray(state.departments) ? state.departments : [];
   document.getElementById('master-dept-count').textContent = `총 ${depts.length}개 부서`;
   const dirDeptSel = document.getElementById('master-dir-dept');
   if (dirDeptSel) {
