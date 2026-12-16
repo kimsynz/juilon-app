@@ -341,12 +341,19 @@ async function sbLoadMasterOverview() {
     return;
   }
   await sbLoadBootInfo();
-  const [stuRes, attRes, offRes, profRes] = await Promise.all([
+  const [stuRes, attRes, offRes, profRes, deptRes] = await Promise.all([
     supabase.from('students').select('id, dept_id'),
     supabase.from('attendance_records').select('dept_id, student_id, status').eq('service_date', latestDate),
     supabase.from('offerings').select('dept_id, sunday_amount, thanksgiving_amount, tithe_amount, other_amount').eq('service_date', latestDate),
-    supabase.from('profiles').select('*').order('created_at', { ascending: true })
+    supabase.from('profiles').select('*').order('created_at', { ascending: true }),
+    supabase.from('departments').select('id, name, director_invite_code')
   ]);
+  masterOverview.inviteCodes = {};
+  if (Array.isArray(deptRes.data)) {
+    deptRes.data.forEach(dr => {
+      if (dr.name) masterOverview.inviteCodes[dr.name] = dr.director_invite_code || '';
+    });
+  }
   const revDept = {};
   Object.entries(state.deptIdMap || {}).forEach(([k, v]) => { revDept[v] = k; });
   if (Array.isArray(profRes.data)) {
@@ -481,6 +488,15 @@ function renderMasterHomeView() {
                 <p class="text-xs sm:text-sm font-bold text-amber-600">${formatWon(info.offering)}</p>
               </div>
             </div>
+            <div class="flex items-center justify-between gap-2 bg-indigo-50/70 border border-indigo-100 rounded-xl px-2.5 py-1.5">
+              <div class="text-[11px] text-indigo-900">
+                부장 초대코드 <strong class="font-mono tracking-wider text-indigo-700">${escapeHtml((masterOverview.inviteCodes && masterOverview.inviteCodes[d]) || '미발급')}</strong>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" data-copy-invite="${escapeHtml(d)}" class="mh-copy-invite-btn px-2 py-0.5 rounded-md bg-white border border-indigo-200 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold">카톡 복사</button>
+                <button type="button" data-rotate-invite="${escapeHtml(d)}" class="mh-rotate-invite-btn px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 text-[10px] font-semibold">재발급</button>
+              </div>
+            </div>
           </div>
           <div class="flex items-center justify-between gap-2 pt-1">
             <div>
@@ -496,6 +512,36 @@ function renderMasterHomeView() {
 
     listEl.querySelectorAll('.mh-enter-dept-btn').forEach(btn => {
       btn.addEventListener('click', () => enterDepartmentFromMaster(btn.dataset.enterDept));
+    });
+    listEl.querySelectorAll('.mh-copy-invite-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const dName = btn.dataset.copyInvite;
+        const code = (masterOverview.inviteCodes && masterOverview.inviteCodes[dName]) || '';
+        if (!code) { showToast('초대 코드가 없습니다. 재발급 버튼을 눌러 주세요.'); return; }
+        const appUrl = window.location.origin;
+        const msg = `[주일온 · ${dName} 부장·교역자 초대 안내]\n\n1. 접속 주소: ${appUrl}\n2. 하단 [처음 오셨나요? 회원가입 신청] 클릭\n3. 소속 부서: ${dName}\n4. 담당 반: 전체\n5. 부장·교역자 초대 코드: ${code}\n\n※ 위 초대 코드를 입력하고 가입하시면 별도 승인 대기 없이 즉시 ${dName} 부서 마스터로 입장하실 수 있습니다.`;
+        try {
+          await navigator.clipboard.writeText(msg);
+          showToast(`${dName} 부장·교역자 초대 안내문이 복사되었습니다.`);
+        } catch (_) {
+          prompt('아래 안내문을 복사해 전달하세요:', msg);
+        }
+      });
+    });
+    listEl.querySelectorAll('.mh-rotate-invite-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const dName = btn.dataset.rotateInvite;
+        const dId = state.deptIdMap ? state.deptIdMap[dName] : null;
+        if (!confirm(`'${dName}' 부장·교역자 초대 코드를 새로 발급하시겠습니까?\n기존 코드는 더 이상 사용할 수 없습니다.`)) return;
+        if (isSupabaseEnv() && dId) {
+          const { data: newCode, error } = await supabase.rpc('rotate_director_invite_code', { target_dept_id: dId });
+          if (error) { showToast('코드 재발급 실패: ' + error.message); return; }
+          if (!masterOverview.inviteCodes) masterOverview.inviteCodes = {};
+          masterOverview.inviteCodes[dName] = newCode;
+          renderMasterHomeView();
+          showToast(`${dName} 새 초대 코드(${newCode})가 발급되었습니다.`);
+        }
+      });
     });
     listEl.querySelectorAll('.mh-delete-dept-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -3427,6 +3473,8 @@ if (mhAddDeptForm) {
         return;
       }
       state.deptIdMap[newDept] = data.id;
+      if (!masterOverview.inviteCodes) masterOverview.inviteCodes = {};
+      masterOverview.inviteCodes[newDept] = data.director_invite_code || '';
     }
     state.departments.push(newDept);
     state.deptData[newDept] = createEmptyDeptBucket();
@@ -4590,6 +4638,7 @@ document.getElementById('signup-form').addEventListener('submit', async e => {
   const loginId = document.getElementById('su-login-id').value.trim();
   const pin = document.getElementById('su-pin').value.trim();
   const phone = document.getElementById('su-phone').value.trim();
+  const inviteCode = (document.getElementById('su-invite-code') ? document.getElementById('su-invite-code').value : '').trim().toUpperCase();
   const errEl = document.getElementById('signup-error-msg');
   if (!chosenDept) {
     errEl.textContent = '소속 부서를 선택해 주세요.';
@@ -4605,6 +4654,17 @@ document.getElementById('signup-form').addEventListener('submit', async e => {
       errEl.classList.remove('hidden');
       return;
     }
+    if (inviteCode) {
+      const { data: codeOk, error: verifyErr } = await supabase.rpc('verify_director_invite_code', {
+        target_dept_id: deptId,
+        code_input: inviteCode
+      });
+      if (verifyErr || !codeOk) {
+        errEl.textContent = '초대 코드가 일치하지 않습니다. 소속 부서와 6자리 코드를 다시 확인해 주세요.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+    }
     const { data, error } = await supabase.auth.signUp({ email, password: pin });
     if (error || !data.user) {
       errEl.textContent = error ? ('가입 실패: ' + error.message) : '가입 처리 중 오류가 발생했습니다.';
@@ -4618,20 +4678,54 @@ document.getElementById('signup-form').addEventListener('submit', async e => {
       name,
       role: 'teacher',
       dept_id: deptId,
-      assigned_class: rawClass || '미배정',
+      assigned_class: rawClass || (inviteCode ? '전체' : '미배정'),
       phone,
       status: 'pending'
     });
-    await supabase.auth.signOut();
     if (profErr) {
+      await supabase.auth.signOut();
       errEl.textContent = '프로필 저장 오류: ' + profErr.message;
       errEl.classList.remove('hidden');
       return;
     }
+    if (inviteCode) {
+      const { error: claimErr } = await supabase.rpc('claim_director_invite', {
+        target_dept_id: deptId,
+        code_input: inviteCode
+      });
+      if (!claimErr) {
+        errEl.classList.add('hidden');
+        document.getElementById('signup-form').reset();
+        const myProf = await sbFetchMyProfile(data.user.id);
+        if (myProf) {
+          await sbLoadDepartmentData(myProf.dept_id, chosenDept);
+          loginAs({
+            id: myProf.id,
+            loginId: myProf.login_id,
+            email: myProf.email,
+            name: myProf.name,
+            role: myProf.role,
+            title: getRoleTitle(myProf.role),
+            dept: chosenDept,
+            deptId: myProf.dept_id,
+            assignedClass: myProf.assigned_class || '전체',
+            phone: myProf.phone || '',
+            status: myProf.status
+          });
+          showToast(`${chosenDept} 부장·교역자(부서 마스터)로 자동 승인되어 입장했습니다!`);
+          return;
+        }
+        await supabase.auth.signOut();
+        setAuthModeTab('login');
+        showToast(`${chosenDept} 부장·교역자로 자동 승인되었습니다. 지금 바로 로그인하세요!`);
+        return;
+      }
+    }
+    await supabase.auth.signOut();
     errEl.classList.add('hidden');
     document.getElementById('signup-form').reset();
     setAuthModeTab('login');
-    showToast('회원가입 신청이 완료되었습니다. 관리자 승인 후 로그인하실 수 있습니다.');
+    showToast('회원가입 신청이 완료되었습니다. 소속 부서 부장·교역자 승인 후 로그인하실 수 있습니다.');
     return;
   }
 
